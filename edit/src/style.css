@@ -304,6 +304,38 @@ body {
   line-height: 1.45;
 }
 
+.camera-error-banner {
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 4px;
+  border: 1px solid var(--accent-red);
+  border-left-width: 4px;
+  background-color: var(--bg-surface);
+  color: var(--text-main);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.camera-error-banner[hidden] {
+  display: none;
+}
+
+.camera-error-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent-red);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.camera-error-msg {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-main);
+}
+
 .form-group {
   width: 100%;
   text-align: left;
@@ -493,6 +525,19 @@ body {
 
 .single-action-row {
   margin-top: 4px;
+}
+
+.camera-action-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+@media (max-width: 420px) {
+  .camera-action-row {
+    grid-template-columns: 1fr;
+  }
 }
 
 .camera-zoom-bar {

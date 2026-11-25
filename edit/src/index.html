@@ -74,6 +74,10 @@
             <p class="permission-desc">
               Selecione a lente e ative o sensor para reconhecer os 4 marcadores ArUco e a área útil do alvo.
             </p>
+            <div id="camera-error-banner" class="camera-error-banner" role="alert" hidden>
+              <strong class="camera-error-title" id="camera-error-title">Falha ao acessar a câmera</strong>
+              <p class="camera-error-msg" id="camera-error-msg"></p>
+            </div>
             <div class="form-group">
               <label for="camera-select" class="label-small">LENTE DE ENTRADA</label>
               <select id="camera-select" class="select-clean">
@@ -120,9 +124,12 @@
               </div>
             </div>
 
-            <div class="single-action-row">
-              <button id="btn-recalibrate" type="button" class="btn btn-secondary-action" style="width: 100%;">
+            <div class="camera-action-row">
+              <button id="btn-recalibrate" type="button" class="btn btn-secondary-action">
                 TROCAR LENTE / RECALIBRAR
+              </button>
+              <button id="btn-manual-calibrate" type="button" class="btn btn-secondary-action">
+                CALIBRAR MANUAL (4 PONTOS)
               </button>
             </div>
           </div>

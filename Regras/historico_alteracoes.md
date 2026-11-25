@@ -693,3 +693,25 @@ Este arquivo registra todas as modificações, criações de módulos e decisõe
 * **Como Testar:**
   - `.venv/bin/python3 -m unittest discover -s test -p test_frontend_diagnostics.py -v` → `OK (expected failures=16)`.
   - `.venv/bin/python3 -m unittest discover -s test -v` para a suíte completa.
+
+---
+
+## [2026-11-25 10:10] - Etapa 2 do Plano de Front-end (Entrega 1): Blindagem da Câmera, Flip, Resolução, Banner de Erro e Calibração Manual
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluído (conforme `Regras/11_plano_diagnostico_e_melhoria_frontend.md`, Etapa 2 / Entrega 1)
+* **Motivo da Alteração:** Eliminar falhas silenciosas de permissão/hardware da câmera, evitar uso de homografia obsoleta após troca de resolução ou espelhamento horizontal, adiar enumeração de lentes para após `getUserMedia()` e restaurar o botão de calibração manual por 4 pontos.
+* **Modificações Realizadas:**
+  1. **Banner de Erro Visível (`edit/src/index.html`, `edit/src/style.css`, `edit/src/app.js`):**
+     - Adicionado `#camera-error-banner` (`role="alert"`, `hidden` por padrão) dentro de `#camera-permission-gate` seguindo as diretrizes visuais (`border-radius: 4px`, sem gradientes/glow/emojis).
+     - Implementados `clearCameraError()`, `showCameraError()` e `formatCameraError()` tratando `NotAllowedError`, `NotFoundError`, `NotReadableError`, `OverconstrainedError` e contexto HTTP sem TLS; `startCamera()` exibe o card de permissão com o banner quando ocorre falha e `videoTrack.onended` trata perda inesperada de stream.
+  2. **Blindagem de Estado (`edit/src/app.js`):**
+     - `applyCameraResolution()`, `#chk-flip` e `#btn-flip` agora executam `unlockTarget()` automaticamente caso `state.isTargetLocked` esteja ativo.
+     - Removida a chamada prematura de `listCameras()` na inicialização (mantida apenas após `_openCameraStream()` em `startCamera()`, preservando `state.activeDeviceId`).
+  3. **Calibração Manual 4 Pontos (`edit/src/index.html`, `edit/src/style.css`, `edit/src/app.js`):**
+     - Restaurado o botão `#btn-manual-calibrate` (`CALIBRAR MANUAL (4 PONTOS)`) na Aba 1 dentro de `.camera-action-row`.
+     - Corrigido `processCameraFrame()` para manter `drawTargetTrackingOverlay()` ativo durante `state.manualCalibrationMode`, ajustado o mapeamento de toque `pointerdown` para compensar `object-fit: contain` em resoluções 16:9 e exibido feedback `1/4..4/4` em `#guide-instruction`.
+  4. **Testes (`test/test_frontend_diagnostics.py`):**
+     - Promovidos os 5 testes da Entrega 1 de `@unittest.expectedFailure` para guardas de regressão e adicionados `test_entrega1_banner_erro_camera_cobre_cenarios_falha` e `test_entrega1_calibracao_manual_desenha_overlay`.
+* **Como Testar:**
+  - `.venv/bin/python3 -m unittest discover -s test -p test_frontend_diagnostics.py -v` → `Ran 43 tests ... OK (expected failures=11)`.

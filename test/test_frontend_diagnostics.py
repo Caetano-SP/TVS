@@ -64,8 +64,8 @@ import servidor_dev  # noqa: E402
 NODE_BIN = shutil.which("node")
 requires_node = unittest.skipIf(NODE_BIN is None, "Node.js não encontrado no PATH")
 
-# IDs referenciados no JS mas ausentes no DOM (diagnóstico 1.6 / 1.8). Qualquer órfão NOVO quebra a suíte.
-KNOWN_ORPHAN_IDS = {"btn-manual-calibrate", "btn-beep-test"}
+# IDs referenciados no JS mas ausentes no DOM (diagnóstico 1.8). Qualquer órfão NOVO quebra a suíte.
+KNOWN_ORPHAN_IDS = {"btn-beep-test"}
 
 TARGET_W, TARGET_H = 600, 800
 SUBPIXEL_TOLERANCE_PX = 1.5
@@ -331,12 +331,11 @@ class TestDomIntegrity(unittest.TestCase):
 
     @unittest.expectedFailure
     def test_defeito_1_6_1_8_zero_ids_orfaos(self):
-        """[Entrega 1 / 2] `#btn-manual-calibrate` e `#btn-beep-test` não existem no DOM."""
+        """[Entrega 2] `#btn-beep-test` ainda não existe no DOM (código morto)."""
         self.assertEqual(self.missing, [])
 
-    @unittest.expectedFailure
-    def test_defeito_1_6_botao_calibracao_manual_no_dom(self):
-        """[Entrega 1] Fallback manual de 4 pontos inacessível ao usuário."""
+    def test_entrega1_botao_calibracao_manual_no_dom(self):
+        """[Entrega 1] Fallback manual de 4 pontos acessível na Aba 1."""
         self.assertIn("btn-manual-calibrate", self.dom_ids)
 
     @unittest.expectedFailure
@@ -372,9 +371,8 @@ class TestDomIntegrity(unittest.TestCase):
         record("2_integridade_dom", "desktop_tab_card_forcado_block", forced)
         self.assertEqual(forced, [])
 
-    @unittest.expectedFailure
-    def test_defeito_1_5_banner_de_erro_da_camera_visivel(self):
-        """[Entrega 1] Erros de getUserMedia só vão para `#diagnostics-panel` (classe `.sr-only`)."""
+    def test_entrega1_banner_de_erro_da_camera_visivel(self):
+        """[Entrega 1] Erros de getUserMedia exibem banner visível (#camera-error-banner) no card de permissão."""
         diag_sr_only = bool(re.search(r'id="diagnostics-panel"\s+class="[^"]*\bsr-only\b', self.html))
         catch_src = extract_js_function(self.app, "startCamera")
         catch_body = catch_src[catch_src.rindex("catch"):]
@@ -601,9 +599,8 @@ class TestGeometricInvariants(unittest.TestCase):
         start_cam = extract_js_function(read(APP_JS), "startCamera")
         self.assertLess(start_cam.index("_openCameraStream("), start_cam.index("listCameras()"))
 
-    @unittest.expectedFailure
-    def test_defeito_1_5_1_lista_de_lentes_somente_apos_autorizacao(self):
-        """[Entrega 1] `listCameras()` também é chamado no startup, antes de `getUserMedia()`."""
+    def test_entrega1_lista_de_lentes_somente_apos_autorizacao(self):
+        """[Entrega 1] `listCameras()` só deve ser chamado após `getUserMedia()`."""
         app = read(APP_JS)
         outside = app.replace(extract_js_function(app, "startCamera"), "")
         outside = outside.replace(extract_js_function(app, "listCameras"), "")
@@ -611,18 +608,81 @@ class TestGeometricInvariants(unittest.TestCase):
         record("3_geometria", "listCameras_chamadas_antes_da_autorizacao", len(lines))
         self.assertEqual(lines, [])
 
-    @unittest.expectedFailure
-    def test_defeito_1_5_3_troca_de_resolucao_destrava_alvo(self):
-        """[Entrega 1] applyCameraResolution() reinicia o stream mantendo a homografia antiga."""
+    def test_entrega1_troca_de_resolucao_destrava_alvo(self):
+        """[Entrega 1] applyCameraResolution() destrava o alvo antes de reiniciar o stream."""
         r = self.guards["resolution"]
-        self.assertTrue(r["calls"]["unlockTarget"] > 0 or not r["stillLocked"], r)
+        self.assertTrue(r["calls"]["unlockTarget"] > 0 and not r["stillLocked"], r)
 
-    @unittest.expectedFailure
-    def test_defeito_1_4_1_espelhamento_destrava_ou_recalcula(self):
-        """[Entrega 1] Alternar #chk-flip com alvo travado inverte o eixo X dos impactos."""
+    def test_entrega1_espelhamento_destrava_ou_recalcula(self):
+        """[Entrega 1] Alternar #chk-flip com alvo travado destrava para evitar inversão no eixo X."""
         f = self.guards["flip"]
         self.assertTrue(f["isFlipped"])
-        self.assertTrue(f["calls"]["unlockTarget"] > 0 or not f["staleMatrix"], f)
+        self.assertTrue(f["calls"]["unlockTarget"] > 0 and not f["staleMatrix"], f)
+
+    def test_entrega1_banner_erro_camera_cobre_cenarios_falha(self):
+        """[Entrega 1] startCamera() exibe #camera-error-banner e reabre o card de permissão ao falhar."""
+        app = read(APP_JS)
+        script = r"""
+        const fs = require("fs");
+        const vm = require("vm");
+        const input = JSON.parse(fs.readFileSync(0, "utf8"));
+        async function testErr(errObj, secureCtx) {
+          const banner = {hidden: true};
+          const titleEl = {textContent: ""};
+          const msgEl = {textContent: ""};
+          const gate = {style: {display: "none"}};
+          const live = {style: {display: "flex"}};
+          const diag = {textContent: ""};
+          const ctx = {
+            Error, String, Math, navigator: secureCtx ? {mediaDevices: {getUserMedia: async () => { throw errObj; }}} : {},
+            window: {isSecureContext: secureCtx},
+            location: {hostname: secureCtx ? "localhost" : "192.168.0.10"},
+            document: {querySelector: () => null},
+            console: {error() {}},
+            state: {targetFps: 15},
+            cameraErrorBanner: banner, cameraErrorTitle: titleEl, cameraErrorMsg: msgEl,
+            cameraPermissionGate: gate, cameraLiveArea: live, diagnosticsPanel: diag,
+            cameraFpsVal: null, cameraArucoState: null,
+            stopCamera() {}, getDesiredResolution: () => ({width: 640, height: 480}),
+            updateStatusBadge() {},
+            _openCameraStream: async () => { throw errObj; },
+          };
+          vm.createContext(ctx);
+          vm.runInContext(
+            input.fns.clearCameraError + "\n" + input.fns.showCameraError + "\n" +
+            input.fns.formatCameraError + "\n" + input.fns.startCamera,
+            ctx
+          );
+          await ctx.startCamera();
+          return {hidden: banner.hidden, title: titleEl.textContent, msg: msgEl.textContent,
+                  gateDisplay: gate.style.display, liveDisplay: live.style.display};
+        }
+        (async () => {
+          const denied = await testErr({name: "NotAllowedError", message: "Permission denied"}, true);
+          const notFound = await testErr({name: "NotFoundError", message: "No device"}, true);
+          const busy = await testErr({name: "NotReadableError", message: "Device in use"}, true);
+          const insecure = await testErr({name: "SecurityError", message: "Insecure"}, false);
+          console.log(JSON.stringify({denied, notFound, busy, insecure}));
+        })();
+        """
+        res = run_node(script, {"fns": {
+            "clearCameraError": extract_js_function(app, "clearCameraError"),
+            "showCameraError": extract_js_function(app, "showCameraError"),
+            "formatCameraError": extract_js_function(app, "formatCameraError"),
+            "startCamera": extract_js_function(app, "startCamera"),
+        }})
+        for key in ("denied", "notFound", "busy", "insecure"):
+            self.assertFalse(res[key]["hidden"], key)
+            self.assertTrue(len(res[key]["title"]) > 0, key)
+            self.assertTrue(len(res[key]["msg"]) > 0, key)
+            self.assertEqual(res[key]["gateDisplay"], "flex", key)
+            self.assertEqual(res[key]["liveDisplay"], "none", key)
+
+    def test_entrega1_calibracao_manual_desenha_overlay(self):
+        """[Entrega 1] processCameraFrame() chama drawTargetTrackingOverlay() durante manualCalibrationMode."""
+        src = extract_js_function(read(APP_JS), "processCameraFrame")
+        self.assertNotIn("if (!state.isTargetLocked && !state.manualCalibrationMode)", src)
+        self.assertIn("drawTargetTrackingOverlay()", src)
 
 
 # =====================================================================

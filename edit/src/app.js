@@ -42,6 +42,9 @@ const exposureVal = document.getElementById("exposure-val");
 const btnAuthorizeCamera = document.getElementById("btn-authorize-camera");
 const cameraPermissionGate = document.getElementById("camera-permission-gate");
 const cameraLiveArea = document.getElementById("camera-live-area");
+const cameraErrorBanner = document.getElementById("camera-error-banner");
+const cameraErrorTitle = document.getElementById("camera-error-title");
+const cameraErrorMsg = document.getElementById("camera-error-msg");
 const statusDot = document.getElementById("status-dot");
 
 const btnToggleCamera = document.getElementById("btn-toggle-camera");
@@ -1402,7 +1405,9 @@ async function listCameras() {
       opt.value = device.deviceId;
       const label = device.label || `Camera ${index + 1}`;
       opt.text = label;
-      if (/back|traseira|environment/i.test(label) && !state.activeDeviceId) {
+      if (state.activeDeviceId && device.deviceId === state.activeDeviceId) {
+        opt.selected = true;
+      } else if (/back|traseira|environment/i.test(label) && !state.activeDeviceId) {
         opt.selected = true;
         state.activeDeviceId = device.deviceId;
       }
@@ -1556,8 +1561,70 @@ function updateHardwareTelemetry(stream, targetFps) {
   }
 }
 
+function clearCameraError() {
+  if (cameraErrorBanner) cameraErrorBanner.hidden = true;
+  if (cameraErrorTitle) cameraErrorTitle.textContent = "";
+  if (cameraErrorMsg) cameraErrorMsg.textContent = "";
+}
+
+function showCameraError(title, message) {
+  if (!cameraErrorBanner) return;
+  if (cameraErrorTitle) cameraErrorTitle.textContent = title || "Falha ao acessar a câmera";
+  if (cameraErrorMsg) cameraErrorMsg.textContent = message || "";
+  cameraErrorBanner.hidden = false;
+}
+
+function formatCameraError(err) {
+  const name = err && err.name ? String(err.name) : "";
+  const host = typeof location !== "undefined" ? location.hostname : "";
+  const isLocalHost = host === "localhost" || host === "127.0.0.1";
+  const insecureCtx = typeof window !== "undefined" && window.isSecureContext === false && !isLocalHost;
+
+  if (insecureCtx || name === "SecurityError" || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
+    return {
+      title: "Contexto HTTPS obrigatório",
+      message: "O navegador bloqueia a câmera em HTTP inseguro. Acesse via HTTPS ou localhost.",
+      statusText: "ERRO HTTPS"
+    };
+  }
+  if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+    return {
+      title: "Permissão de câmera negada",
+      message: "Autorize o acesso à câmera nas permissões do navegador e tente novamente.",
+      statusText: "PERMISSAO NEGADA"
+    };
+  }
+  if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+    return {
+      title: "Nenhuma câmera encontrada",
+      message: "Nenhum dispositivo de vídeo foi detectado. Conecte uma câmera e tente novamente.",
+      statusText: "SEM CAMERA"
+    };
+  }
+  if (name === "NotReadableError" || name === "TrackStartError") {
+    return {
+      title: "Câmera em uso ou indisponível",
+      message: "O sensor está bloqueado por outro aplicativo ou aba. Feche-o e tente novamente.",
+      statusText: "CAMERA OCUPADA"
+    };
+  }
+  if (name === "OverconstrainedError" || name === "ConstraintNotSatisfiedError") {
+    return {
+      title: "Configuração incompatível",
+      message: "A lente selecionada não suporta esta resolução/FPS. Tente outra lente ou reduza em Ajustes.",
+      statusText: "CONFIG INCOMPATIVEL"
+    };
+  }
+  return {
+    title: "Falha ao iniciar câmera",
+    message: (err && err.message) ? err.message : "Erro desconhecido ao abrir o sensor de vídeo.",
+    statusText: "ERRO CAMERA"
+  };
+}
+
 async function startCamera(deviceId = null) {
   stopCamera();
+  clearCameraError();
 
   const cameraWrapper = document.querySelector("#panel-camera .canvas-wrapper");
   if (cameraWrapper) cameraWrapper.classList.add("loading");
@@ -1571,9 +1638,40 @@ async function startCamera(deviceId = null) {
   if (cameraArucoState) cameraArucoState.textContent = "BUSCANDO 4 ARUCOS";
 
   try {
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
+      const apiErr = new Error("API navigator.mediaDevices.getUserMedia indisponível neste contexto.");
+      apiErr.name = "SecurityError";
+      throw apiErr;
+    }
+
     diagnosticsPanel.textContent = `Conectando sensor ${desiredRes.width}x${desiredRes.height} (${targetFps} FPS)...`;
     const stream = await _openCameraStream(deviceId, desiredRes, targetFps);
     state.currentStream = stream;
+
+    const videoTrack = stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
+    if (videoTrack) {
+      const trackSettings = typeof videoTrack.getSettings === "function" ? videoTrack.getSettings() : {};
+      state.activeDeviceId = trackSettings.deviceId || deviceId || state.activeDeviceId;
+      videoTrack.onended = () => {
+        if (!state.isStreaming) return;
+        stopCamera();
+        if (state.isTargetLocked) {
+          state.isTargetLocked = false;
+          state.homographyMatrix = null;
+          state.targetCorners = null;
+          syncZoomControlsDisabled(false);
+        }
+        if (cameraPermissionGate) cameraPermissionGate.style.display = "flex";
+        if (cameraLiveArea) cameraLiveArea.style.display = "none";
+        showCameraError(
+          "Sinal de câmera interrompido",
+          "A conexão com o sensor de vídeo foi encerrada pelo sistema. Clique para reativar."
+        );
+        updateStatusBadge(false, "SINAL PERDIDO");
+        diagnosticsPanel.textContent = "Sinal de câmera interrompido pelo sistema.";
+        switchTab("tab-camera");
+      };
+    }
 
     await new Promise((resolve) => {
       let resolved = false;
@@ -1623,8 +1721,14 @@ async function startCamera(deviceId = null) {
   } catch (err) {
     console.error("Erro camera:", err);
     if (cameraWrapper) cameraWrapper.classList.remove("loading");
-    updateStatusBadge(false, "PERMISSAO NEGADA");
-    diagnosticsPanel.textContent = `Acesso a camera negado: ${err.message}`;
+    const info = formatCameraError(err);
+    updateStatusBadge(false, info.statusText);
+    if (cameraPermissionGate) cameraPermissionGate.style.display = "flex";
+    if (cameraLiveArea) cameraLiveArea.style.display = "none";
+    if (cameraErrorBanner) {
+      showCameraError(info.title, info.message);
+    }
+    diagnosticsPanel.textContent = `${info.title}: ${info.message}`;
   }
 }
 
@@ -1654,6 +1758,9 @@ async function applyCameraFpsProfile(newFps) {
 
 async function applyCameraResolution(resKey) {
   state.resolutionKey = resKey || "640x480";
+  if (state.isTargetLocked) {
+    unlockTarget();
+  }
   if (state.isStreaming) {
     await startCamera(cameraSelect.value || state.activeDeviceId);
   }
@@ -1689,7 +1796,10 @@ function stopCamera() {
     state.videoFrameCallbackId = null;
   }
   if (state.currentStream) {
-    state.currentStream.getTracks().forEach(t => t.stop());
+    state.currentStream.getTracks().forEach(t => {
+      t.onended = null;
+      t.stop();
+    });
     state.currentStream = null;
   }
   state.isStreaming = false;
@@ -1758,13 +1868,13 @@ function processCameraFrame(now, forceNewFrame = false) {
     drawCameraView(cameraCtx, cameraCanvas.width, cameraCanvas.height);
   }
 
-  if (!state.isTargetLocked && !state.manualCalibrationMode) {
-    if (now - state.lastArucoCheckTime >= state.arucoIntervalMs) {
+  if (!state.isTargetLocked) {
+    if (!state.manualCalibrationMode && now - state.lastArucoCheckTime >= state.arucoIntervalMs) {
       state.lastArucoCheckTime = now;
       processTargetDetection(now);
     }
     drawTargetTrackingOverlay();
-  } else if (state.isTargetLocked) {
+  } else {
     detectLaserImpulse(now);
   }
 }
@@ -1820,17 +1930,36 @@ cameraCanvas.addEventListener("pointerdown", (e) => {
   if (!state.manualCalibrationMode) return;
 
   const rect = cameraCanvas.getBoundingClientRect();
-  const scaleX = cameraCanvas.width / rect.width;
-  const scaleY = cameraCanvas.height / rect.height;
-  const clickX = Math.round((e.clientX - rect.left) * scaleX);
-  const clickY = Math.round((e.clientY - rect.top) * scaleY);
+  const canvasRatio = cameraCanvas.width / (cameraCanvas.height || 1);
+  const rectRatio = rect.width / (rect.height || 1);
+  let renderW = rect.width;
+  let renderH = rect.height;
+  let offsetX = 0;
+  let offsetY = 0;
+  if (Math.abs(canvasRatio - rectRatio) > 0.01) {
+    if (canvasRatio > rectRatio) {
+      renderH = rect.width / canvasRatio;
+      offsetY = (rect.height - renderH) / 2;
+    } else {
+      renderW = rect.height * canvasRatio;
+      offsetX = (rect.width - renderW) / 2;
+    }
+  }
+  const clickX = Math.max(0, Math.min(cameraCanvas.width - 1, Math.round(((e.clientX - rect.left - offsetX) / renderW) * cameraCanvas.width)));
+  const clickY = Math.max(0, Math.min(cameraCanvas.height - 1, Math.round(((e.clientY - rect.top - offsetY) / renderH) * cameraCanvas.height)));
 
   state.manualPoints.push({ x: clickX, y: clickY });
   playHitBeep(1400, 50);
 
   const labels = ["Superior Esquerdo (TL)", "Superior Direito (TR)", "Inferior Direito (BR)", "Inferior Esquerdo (BL)"];
   if (state.manualPoints.length < 4) {
-    diagnosticsPanel.textContent = `Ponto ${state.manualPoints.length}/4 marcado. Clique no canto: ${labels[state.manualPoints.length]}`;
+    const nextIdx = state.manualPoints.length;
+    if (guideInstruction) {
+      guideInstruction.textContent = `MANUAL ${nextIdx + 1}/4: ${labels[nextIdx]}`;
+      guideInstruction.style.color = "#ffb300";
+    }
+    if (cameraArucoState) cameraArucoState.textContent = `MANUAL: ${nextIdx}/4 PONTOS`;
+    diagnosticsPanel.textContent = `Ponto ${nextIdx}/4 marcado. Clique no canto: ${labels[nextIdx]}`;
   } else {
     // 4 pontos clicados -> Trava o alvo!
     const corners = {
@@ -1867,6 +1996,11 @@ btnManualCalibrate?.addEventListener("click", () => {
   state.manualCalibrationMode = true;
   state.manualPoints = [];
   applyViewMode("camera");
+  if (guideInstruction) {
+    guideInstruction.textContent = "MANUAL 1/4: Superior Esquerdo (TL)";
+    guideInstruction.style.color = "#ffb300";
+  }
+  if (cameraArucoState) cameraArucoState.textContent = "MANUAL: 0/4 PONTOS";
   diagnosticsPanel.textContent = "MODO MANUAL: Clique nos 4 cantos do papel na tela (1: Top-Left, 2: Top-Right, 3: Bottom-Right, 4: Bottom-Left).";
   playHitBeep(1200, 80);
 });
@@ -1875,11 +2009,17 @@ btnFlip?.addEventListener("click", () => {
   state.isFlipped = !state.isFlipped;
   btnFlip.classList.toggle("active", state.isFlipped);
   if (chkFlip) chkFlip.checked = state.isFlipped;
+  if (state.isTargetLocked) {
+    unlockTarget();
+  }
 });
 
 chkFlip?.addEventListener("change", (e) => {
   state.isFlipped = Boolean(e.target.checked);
   btnFlip?.classList.toggle("active", state.isFlipped);
+  if (state.isTargetLocked) {
+    unlockTarget();
+  }
 });
 
 darkModeToggle?.addEventListener("change", (e) => {
@@ -2000,4 +2140,3 @@ syncSimpleShotUI(null);
 renderShotsTable();
 redrawTargetView();
 switchTab(document.body.classList.contains("tab-alvo") ? "tab-alvo" : "tab-camera");
-listCameras();

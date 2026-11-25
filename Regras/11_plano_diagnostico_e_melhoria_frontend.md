@@ -146,7 +146,7 @@ Após a aprovação do usuário, as correções serão aplicadas em **5 entregas
 | :---: | :--- | :---: |
 | **0** | Diagnóstico técnico do Front-end e documentação do plano em `Regras/11_plano_diagnostico_e_melhoria_frontend.md` | `[x]` |
 | **1** | Criação e execução da suíte de testes de diagnóstico (`test/test_frontend_diagnostics.py`) | `[x]` |
-| **2** | Entrega 1: Blindagem de estado de câmera, resolução, flip, fallback manual 4 pontos e banner de erro | `[ ]` |
+| **2** | Entrega 1: Blindagem de estado de câmera, resolução, flip, fallback manual 4 pontos e banner de erro | `[x]` |
 | **3** | Entrega 2: Otimização Zero-GC no `warpTargetView()`, alinhamento ROI e unificação métrica $\mathcal{O}(S)$ | `[ ]` |
 | **4** | Entrega 3: Reativação das 4 Abas (`Regras/05_style_css.md`), Shot Timer e histórico de rodadas em RAM | `[ ]` |
 | **5** | Entrega 4: Integração assíncrona não-bloqueante com `POST [OCULTO]` no Back-end | `[ ]` |
