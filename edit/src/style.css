@@ -368,7 +368,12 @@ body {
   gap: 10px;
 }
 
+.camera-controls-col {
+  display: contents;
+}
+
 .camera-telemetry-strip {
+  order: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -391,6 +396,7 @@ body {
 }
 
 .canvas-wrapper {
+  order: 2;
   position: relative;
   width: 100%;
   aspect-ratio: 4 / 3;
@@ -528,6 +534,7 @@ body {
 }
 
 .camera-action-row {
+  order: 4;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
@@ -541,6 +548,7 @@ body {
 }
 
 .camera-zoom-bar {
+  order: 3;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -649,7 +657,17 @@ body {
 }
 
 /* ==================== ABA 2: ALVO, RECONHECIMENTO & RODADAS ==================== */
+.target-card-clean.active-tab {
+  display: flex;
+  flex-direction: column;
+}
+
+.target-controls-col {
+  display: contents;
+}
+
 .round-header-strip {
+  order: 1;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -720,6 +738,7 @@ body {
 
 /* Telemetria KPI (Cronômetro, HF, Pontos, Última Zona) */
 .round-kpi-grid {
+  order: 2;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 8px;
@@ -747,6 +766,7 @@ body {
 }
 
 .target-canvas-box {
+  order: 3;
   width: 100%;
   background-color: var(--bg-surface);
   border: 1px solid var(--border-color);
@@ -777,6 +797,7 @@ body {
 }
 
 .round-actions-row {
+  order: 4;
   display: grid;
   grid-template-columns: 1.4fr 1fr 0.9fr;
   gap: 8px;
@@ -788,20 +809,28 @@ body {
 }
 
 /* ==================== ABA 3: ESTATÍSTICAS & APACHE ECHARTS ==================== */
+.stats-desktop-grid,
+.stats-left-col,
+.stats-right-col,
+.charts-compare-row,
+.stats-tables-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 .stats-hero {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-color);
   border-radius: 4px;
   padding: 12px;
   text-align: center;
-  margin-bottom: 10px;
 }
 
 .stats-grid-4 {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 8px;
-  margin-bottom: 12px;
 }
 
 .stat-box {
@@ -823,13 +852,17 @@ body {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin-bottom: 14px;
 }
 
 .charts-duo-row {
   display: grid;
   grid-template-columns: 1fr;
   gap: 10px;
+}
+
+.stats-clear-btn {
+  width: 100%;
+  margin-top: 2px;
 }
 
 .chart-panel {
@@ -863,7 +896,6 @@ body {
 
 /* Tabelas */
 .shots-history-box {
-  margin-top: 12px;
   border: 1px solid var(--border-color);
   border-radius: 4px;
   overflow: hidden;
@@ -933,18 +965,27 @@ body {
   border-bottom: 1px solid var(--border-color);
 }
 
+.ajustes-col-left,
+.ajustes-col-right {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ajustes-col-left {
+  margin-bottom: 12px;
+}
+
 .ajustes-group {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-bottom: 14px;
 }
 
 .ajustes-toggle-row {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin-bottom: 14px;
 }
 
 .toggle-item {
@@ -971,7 +1012,6 @@ body {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-color);
   border-radius: 4px;
-  margin-bottom: 10px;
 }
 
 .slider-header {
@@ -1032,7 +1072,16 @@ body {
   color: var(--accent-green);
 }
 
-/* ==================== RESPONSIVIDADE DESKTOP (>= 1080px) ==================== */
+/* ==================== RESPONSIVIDADE POR FAIXAS DE PIXELS ==================== */
+/* M1: Mobile Compacto (<= 480px) */
+@media (max-width: 480px) {
+  .main-layout {
+    padding: 10px;
+    gap: 10px;
+  }
+}
+
+/* M2: Tablet / Mobile Largo (>= 720px) */
 @media (min-width: 720px) {
   .charts-duo-row {
     grid-template-columns: 1fr 1fr;
@@ -1043,13 +1092,24 @@ body {
   }
 }
 
+/* D1: Desktop HD / Notebook (1080px - 1439px) */
 @media (min-width: 1080px) {
+  :root {
+    --desktop-visor-offset: 124px;
+    --desktop-camera-offset: 160px;
+  }
+
   .app-shell {
-    padding-bottom: 20px;
+    padding-bottom: 12px;
   }
 
   .bottom-nav {
     display: none;
+  }
+
+  .site-header {
+    min-height: 56px;
+    padding: 8px 16px;
   }
 
   .header-nav-desktop {
@@ -1061,7 +1121,8 @@ body {
     grid-template-columns: 390px 1fr;
     align-items: start;
     gap: 16px;
-    padding: 16px;
+    max-width: 1380px;
+    padding: 14px 16px;
   }
 
   .left-column,
@@ -1069,42 +1130,303 @@ body {
     display: contents;
   }
 
-  /* No Desktop, respeita a aba selecionada no .site-header sem forçar todas as abas visíveis */
+  /* No Desktop, respeita a aba selecionada no .site-header ocupando toda a largura útil */
   #panel-camera.active-tab,
   #panel-target.active-tab,
+  #panel-stats.active-tab,
   #panel-settings.active-tab {
     grid-column: 1 / -1;
     width: 100%;
-    max-width: 780px;
-    justify-self: center;
+    max-width: none;
+    justify-self: stretch;
   }
 
-  #panel-stats.active-tab {
-    grid-column: 1 / -1;
+  /* Aba 1: Câmera (390px Controles + 1fr Visor 4:3 dentro da viewport) */
+  #panel-camera.active-tab .card-header-clean {
+    padding-bottom: 8px;
+    margin-bottom: 10px;
+  }
+
+  #panel-camera.active-tab .permission-gate {
+    max-width: 560px;
     width: 100%;
+    margin: 20px auto;
+    padding: 28px 24px;
+  }
+
+  #panel-camera.active-tab .camera-live-area {
+    flex-direction: row;
+    align-items: stretch;
+    gap: 16px;
+  }
+
+  #panel-camera.active-tab .camera-controls-col {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    flex: 0 0 390px;
+    width: 390px;
+  }
+
+  #panel-camera.active-tab .camera-telemetry-strip,
+  #panel-camera.active-tab .camera-zoom-bar,
+  #panel-camera.active-tab .camera-action-row,
+  #panel-camera.active-tab .canvas-wrapper {
+    order: initial;
+  }
+
+  #panel-camera.active-tab .camera-action-row {
+    grid-template-columns: 1fr;
+    gap: 8px;
+    margin-top: 0;
+  }
+
+  #panel-camera.active-tab .camera-action-row .btn {
+    min-height: 42px;
+  }
+
+  #panel-camera.active-tab .canvas-wrapper {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: 100%;
+    max-width: calc((100vh - var(--desktop-camera-offset)) * 4 / 3);
+    max-height: calc(100vh - var(--desktop-camera-offset));
+    aspect-ratio: 4 / 3;
+    margin: 0 auto;
+  }
+
+  /* Aba 2: Alvo (390px Comando da Rodada + 1fr Visor 600x800 zero scroll) */
+  #panel-target.active-tab {
+    display: grid;
+    grid-template-columns: 390px 1fr;
+    gap: 16px;
+    align-items: stretch;
+  }
+
+  #panel-target.active-tab .target-controls-col {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  #panel-target.active-tab .round-header-strip,
+  #panel-target.active-tab .round-kpi-grid,
+  #panel-target.active-tab .round-actions-row,
+  #panel-target.active-tab .target-canvas-box {
+    order: initial;
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+
+  #panel-target.active-tab .round-kpi-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+
+  #panel-target.active-tab .round-kpi-val {
+    font-size: 22px;
+  }
+
+  #panel-target.active-tab .round-actions-row {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  #panel-target.active-tab #btn-start-round {
+    grid-column: 1 / -1;
+    min-height: 44px;
+  }
+
+  #panel-target.active-tab #btn-new-round,
+  #panel-target.active-tab #btn-clear-shots {
+    min-height: 42px;
+  }
+
+  #panel-target.active-tab .target-canvas-box {
+    height: 100%;
+    max-height: calc(100vh - var(--desktop-visor-offset));
+    align-items: center;
+    justify-content: center;
+    padding: 8px;
+  }
+
+  #panel-target.active-tab .target-canvas-box canvas {
+    width: 100%;
+    max-width: calc((100vh - var(--desktop-visor-offset) - 18px) * 3 / 4);
+    height: auto;
+    max-height: calc(100vh - var(--desktop-visor-offset) - 18px);
+    aspect-ratio: 3 / 4;
+  }
+
+  /* Aba 3: Estatísticas (390px KPIs & Mapa + 1fr Gráficos & Tabelas) */
+  #panel-stats.active-tab .stats-desktop-grid {
+    display: grid;
+    grid-template-columns: 390px 1fr;
+    gap: 16px;
+    align-items: start;
+  }
+
+  #panel-stats.active-tab .stats-left-col {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  #panel-stats.active-tab .stats-left-col .stats-grid-4 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  #panel-stats.active-tab .stats-right-col {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
   }
 
   #panel-stats.active-tab .charts-stack {
-    display: grid;
-    grid-template-columns: 390px 1fr;
     gap: 12px;
-    align-items: start;
   }
 
   #panel-stats.active-tab .charts-duo-row {
-    grid-column: 1 / -1;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
   }
 
-  #panel-settings.active-tab .ajustes-card {
+  #panel-stats.active-tab .charts-compare-row {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  #panel-stats.active-tab .stats-tables-row {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 12px 16px;
+    gap: 12px;
+    align-items: stretch;
+  }
+
+  #panel-stats.active-tab .shots-table-scroll {
+    max-height: 240px;
+  }
+
+  #panel-stats.active-tab .stats-clear-btn {
+    min-height: 42px;
+    margin-top: 0;
+  }
+
+  #panel-stats.active-tab .echarts-target-box {
+    height: 340px;
+  }
+
+  #panel-stats.active-tab .echarts-sm {
+    height: 230px;
+  }
+
+  #panel-stats.active-tab .echarts-md {
+    height: 250px;
+  }
+
+  /* Aba 4: Ajustes (Grade dedicada 390px 1fr) */
+  #panel-settings.active-tab .ajustes-card {
+    display: grid;
+    grid-template-columns: 390px 1fr;
+    gap: 14px 20px;
     align-items: start;
   }
 
-  #panel-settings.active-tab .ajustes-title,
-  #panel-settings.active-tab .ajustes-toggle-row {
+  #panel-settings.active-tab .ajustes-title {
     grid-column: 1 / -1;
+    margin-bottom: 0;
+  }
+
+  #panel-settings.active-tab .ajustes-col-left {
+    margin-bottom: 0;
+  }
+}
+
+/* D2: Desktop Full HD+ (1440px - 1919px) */
+@media (min-width: 1440px) {
+  :root {
+    --desktop-visor-offset: 132px;
+    --desktop-camera-offset: 168px;
+  }
+
+  .site-header {
+    min-height: 60px;
+    padding: 8px 24px;
+  }
+
+  .main-layout {
+    max-width: 1640px;
+    padding: 16px 24px;
+    gap: 20px;
+  }
+
+  #panel-camera.active-tab .camera-live-area,
+  #panel-target.active-tab,
+  #panel-stats.active-tab .stats-desktop-grid {
+    gap: 20px;
+  }
+
+  #panel-settings.active-tab .ajustes-card {
+    gap: 16px 24px;
+  }
+
+  #panel-stats.active-tab .charts-compare-row {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  #panel-stats.active-tab .echarts-target-box {
+    height: 360px;
+  }
+
+  #panel-stats.active-tab .echarts-sm {
+    height: 240px;
+  }
+
+  #panel-stats.active-tab .echarts-md {
+    height: 260px;
+  }
+}
+
+/* D3: Desktop QHD / Wide (>= 1920px) */
+@media (min-width: 1920px) {
+  :root {
+    --desktop-visor-offset: 140px;
+    --desktop-camera-offset: 176px;
+  }
+
+  .site-header {
+    min-height: 60px;
+    padding: 8px 28px;
+  }
+
+  .main-layout {
+    max-width: 1800px;
+    padding: 20px 28px;
+    gap: 24px;
+  }
+
+  #panel-camera.active-tab .camera-live-area,
+  #panel-target.active-tab,
+  #panel-stats.active-tab .stats-desktop-grid {
+    gap: 24px;
+  }
+
+  #panel-settings.active-tab .ajustes-card {
+    gap: 18px 28px;
+  }
+
+  #panel-stats.active-tab .echarts-target-box {
+    height: 400px;
+  }
+
+  #panel-stats.active-tab .echarts-sm {
+    height: 250px;
+  }
+
+  #panel-stats.active-tab .echarts-md {
+    height: 280px;
   }
 }
 

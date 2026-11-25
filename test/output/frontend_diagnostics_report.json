@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-25T11:37:34",
+  "generated_at": "2026-11-25T12:08:50",
   "plan": "Regras/11_plano_diagnostico_e_melhoria_frontend.md",
   "sections": {
     "2_integridade_dom": {
@@ -20,7 +20,7 @@
       },
       "post_api_sessions": {
         "status": 202,
-        "latencia_ms": 13.88,
+        "latencia_ms": 8.63,
         "bytes": 611,
         "target": "VIRTU_A4",
         "shot_count": 4
@@ -72,11 +72,11 @@
       "warpTargetView_600x800": {
         "projectPoint_chamadas": 0,
         "objetos_efemeros_estimados": 0,
-        "mediana_ms": 138.46,
-        "min_ms": 131.3,
-        "max_ms": 141.13,
-        "referencia_inline_zero_gc_ms": 10.65,
-        "ganho_estimado_pct": 92.3,
+        "mediana_ms": 133.77,
+        "min_ms": 129.65,
+        "max_ms": 142.2,
+        "referencia_inline_zero_gc_ms": 10.19,
+        "ganho_estimado_pct": 92.4,
         "divergencia_bytes_inline_vs_atual": 0
       },
       "ciclo_de_vida_rodadas": {
