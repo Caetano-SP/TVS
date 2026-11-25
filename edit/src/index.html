@@ -30,7 +30,7 @@
       <nav class="header-nav-desktop" aria-label="Navegação Principal">
         <button type="button" class="nav-desktop-btn active" data-target="camera">Câmera</button>
         <button type="button" class="nav-desktop-btn" data-target="alvo">Alvo</button>
-        <button type="button" class="nav-desktop-btn is-hidden-module" data-target="estatisticas">Estatísticas</button>
+        <button type="button" class="nav-desktop-btn" data-target="estatisticas">Estatísticas</button>
         <button type="button" class="nav-desktop-btn" data-target="ajustes">Ajustes</button>
       </nav>
 
@@ -45,9 +45,6 @@
           <span id="camera-res-label" class="sr-only"></span>
           <span id="target-model-label" class="sr-only"></span>
           <span id="diagnostics-panel" class="sr-only"></span>
-          <button id="tab-camera" class="sr-only" type="button">Cam</button>
-          <button id="tab-target" class="sr-only" type="button">Alvo</button>
-          <button id="tab-pip" class="sr-only" type="button">PiP</button>
         </div>
       </div>
     </header>
@@ -87,7 +84,6 @@
             <button id="btn-authorize-camera" type="button" class="btn btn-primary-action" style="width: 100%;">
               ATIVAR CÂMERA E DETECTAR ALVO
             </button>
-            <button id="btn-toggle-camera" type="button" class="sr-only">Ligar Camera</button>
           </div>
 
           <div class="camera-live-area" id="camera-live-area" style="display: none;">
@@ -142,10 +138,10 @@
               <span class="round-badge" id="round-badge-num">RODADA 1</span>
               <span class="target-simple-telemetry" id="target-shots-inline">0 DISPAROS</span>
               <span class="target-simple-telemetry" id="target-last-xy">Último: --</span>
-              <span class="recognition-badge is-hidden-module" id="target-recognition-info">ALVO VIRTU A4 (X..5) | Área 40.6%</span>
+              <span class="recognition-badge" id="target-recognition-info">ALVO VIRTU A4 (X..5) | Área 40.6%</span>
             </div>
 
-            <div class="target-toolbar-row is-hidden-module">
+            <div class="target-toolbar-row">
               <div class="toolbar-field">
                 <label for="target-profile-select" class="label-small">PERFIL</label>
                 <select id="target-profile-select" class="select-compact">
@@ -166,8 +162,8 @@
             </div>
           </div>
 
-          <!-- Painel Telemetria da Rodada (Oculto nesta etapa) -->
-          <div class="round-kpi-grid is-hidden-module">
+          <!-- Painel Telemetria da Rodada -->
+          <div class="round-kpi-grid">
             <div class="round-kpi-box">
               <span class="label-small">CRONÔMETRO</span>
               <div class="round-kpi-val" id="round-chrono">0.0s</div>
@@ -192,8 +188,8 @@
           </div>
 
           <!-- Controles de Rodada -->
-          <div class="round-actions-row round-actions-simple">
-            <button id="btn-start-round" type="button" class="btn btn-primary-action is-hidden-module">
+          <div class="round-actions-row">
+            <button id="btn-start-round" type="button" class="btn btn-primary-action">
               INICIAR RODADA
             </button>
             <button id="btn-new-round" type="button" class="btn btn-secondary-action">
@@ -206,10 +202,10 @@
         </section>
       </div>
 
-      <!-- Coluna Direita / Desktop: Estatísticas (oculta nesta etapa) & Ajustes -->
+      <!-- Coluna Direita / Desktop: Estatísticas & Ajustes -->
       <div class="middle-column">
-        <!-- ABA 3: ESTATÍSTICAS & APACHE ECHARTS (Oculta nesta etapa) -->
-        <section class="card tab-card is-hidden-module" id="panel-stats" data-tab="estatisticas">
+        <!-- ABA 3: ESTATÍSTICAS & APACHE ECHARTS -->
+        <section class="card tab-card" id="panel-stats" data-tab="estatisticas">
           <div class="card-header-clean">
             <span class="label-small">TELEMETRIA BALÍSTICA &amp; APACHE ECHARTS</span>
             <span class="tag-flat">TEMPO REAL</span>
@@ -373,8 +369,6 @@
               </label>
             </div>
 
-            <button id="btn-flip" type="button" class="sr-only">ESPELHAR</button>
-
             <div class="ajustes-slider-block">
               <div class="slider-header">
                 <label for="slider-threshold" class="label-small">SENSIBILIDADE DE BRILHO LASER</label>
@@ -427,7 +421,7 @@
         <span class="nav-label">Alvo</span>
       </button>
 
-      <button type="button" class="nav-item is-hidden-module" data-target="estatisticas">
+      <button type="button" class="nav-item" data-target="estatisticas">
         <span class="nav-icon">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
             <line x1="4" y1="20" x2="20" y2="20"></line>

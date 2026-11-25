@@ -715,3 +715,67 @@ Este arquivo registra todas as modificações, criações de módulos e decisõe
      - Promovidos os 5 testes da Entrega 1 de `@unittest.expectedFailure` para guardas de regressão e adicionados `test_entrega1_banner_erro_camera_cobre_cenarios_falha` e `test_entrega1_calibracao_manual_desenha_overlay`.
 * **Como Testar:**
   - `.venv/bin/python3 -m unittest discover -s test -p test_frontend_diagnostics.py -v` → `Ran 43 tests ... OK (expected failures=11)`.
+
+---
+
+## [2026-11-25 11:30] - Etapa 3 do Plano de Front-end (Entrega 2): Otimização Zero-GC (`warpTargetView` + Ping-Pong Buffers), Unificação Métrica $\mathcal{O}(S)$ e Remoção de Referências Mortas
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluído (conforme `Regras/11_plano_diagnostico_e_melhoria_frontend.md`, Etapa 3 / Entrega 2)
+* **Motivo da Alteração:** Eliminar as ~960.000 alocações efêmeras no loop `600x800` de `warpTargetView()`, reativar a reutilização efetiva dos `ArrayBuffer`s devolvidos pelos Web Workers (`recycledArucoBuffer` / `recycledLaserBuffer`), substituir o cálculo quadrático duplicado $\mathcal{O}(S^2)$ de `updateBallisticMetrics()` pela leitura memoizada de `TargetAnalytics.computeRoundSummary()`, e remover referências globais mortas em `app.js` que geravam `ReferenceError` após a remoção dos botões legados em `.sr-only`.
+* **Modificações Realizadas:**
+  1. **Warp Zero-GC Inline (`edit/src/app.js`):**
+     - `warpTargetView()` reescrita com coeficientes `h00..h22` e incrementos lineares (`u += h00`, `v += h10`, `w += h20`) diretamente no loop `600x800`, zerando chamadas a `Homography.projectPoint` (`480.000` -> `0`) e reaproveitando `state.lockedTargetImageData` quando as dimensões coincidem, preservando paridade bit a bit (`0` bytes de divergência) com a referência *nearest-neighbor*.
+  2. **Ping-Pong de Buffers com Web Workers (`edit/src/app.js`):**
+     - Adicionado o helper `copyIntoRecycledBuffer(recycledBuffer, srcData)` e aplicado em `processTargetDetection()` (com `state.recycledArucoBuffer`) e `detectLaserImpulse()` (com `state.recycledLaserBuffer`), transferindo o `ArrayBuffer` reciclado quando o tamanho coincide e limpando os buffers em `unlockTarget()` / `stopCamera()`.
+  3. **Unificação Métrica $\mathcal{O}(1)/\mathcal{O}(S)$ (`edit/src/app.js`):**
+     - `updateBallisticMetrics()` refatorada sem laços `for` (`0` loops), delegando Extreme Spread e Mean Radius para `window.TargetAnalytics.computeRoundSummary(state.shots)`.
+  4. **Limpeza de Referências Mortas (`edit/src/app.js`):**
+     - Removidas as referências órfãs a `btnToggleCamera`, `btnFlip`, `btnBeepTest`, `tabPip`, `tabTarget` e `tabCamera` em `app.js` (prevenindo `ReferenceError` em `startCamera`, `stopCamera` e inicialização) e alinhamento final da ROI confirmado pelo teste de regressão (`0,0 px` de erro em 24 cenários).
+  5. **Testes (`test/test_frontend_diagnostics.py`):**
+     - Promovidos os 5 testes da Entrega 2 de `@unittest.expectedFailure` para guardas de regressão (`test_entrega2_*`) e adicionados `test_entrega2_zero_referencias_mortas_em_app_js`, `test_entrega2_ping_pong_buffers_reutilizados_em_execucao` e `test_entrega2_update_ballistic_metrics_calcula_es_e_mr`.
+* **Como Testar:**
+  - `node --check edit/src/app.js && node --check edit/src/ballistics_echarts.js`
+  - `.venv/bin/python3 -m unittest discover -s test -p test_frontend_diagnostics.py -v` → `Ran 46 tests ... OK (expected failures=6)`.
+
+---
+
+## [2026-11-25 11:35] - Etapa 4 do Plano de Front-end (Entrega 3): Reativação das 4 Abas, Layout Desktop `390px 1fr`, Shot Timer e Histórico Volátil em RAM
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluído (conforme `Regras/11_plano_diagnostico_e_melhoria_frontend.md`, Etapa 4 / Entrega 3)
+* **Motivo da Alteração:** Reativar a Aba 3 (`Estatísticas` / Apache ECharts), o Shot Timer (`INICIAR RODADA`), os KPIs da rodada e a barra de Perfil/Zonas; adequar o layout Desktop (`>= 1080px`) para o grid `390px 1fr` com navegação funcional por abas no cabeçalho; e preservar `roundsHistory` e `previousRound` em RAM durante a sessão ativa para alimentar o *Radar Comparativo* e a *Evolução por Rodada*.
+* **Modificações Realizadas:**
+  1. **Reativação dos Módulos na Interface (`edit/src/index.html`):**
+     - Removida a classe `.is-hidden-module` dos botões de navegação `Estatísticas` (desktop e mobile), `#panel-stats`, `#target-recognition-info`, `.target-toolbar-row`, `.round-kpi-grid` e `#btn-start-round`.
+     - Removida a classe `.round-actions-simple` de `.round-actions-row` para exibir os 3 botões (`INICIAR RODADA`, `NOVA RODADA`, `LIMPAR`) em grade proporcional (`1.4fr 1fr 0.9fr`).
+  2. **Layout Desktop `390px 1fr` e Navegação Mobile 4 Colunas (`edit/src/style.css`):**
+     - Atualizado `.bottom-nav` de `repeat(3, 1fr)` para `repeat(4, 1fr)`.
+     - Em `@media (min-width: 1080px)`, alterado `grid-template-columns` de `1.05fr 1fr` para `390px 1fr` (conforme `Regras/05_style_css.md`), removido o override `.tab-card { display: block; }` para respeitar a aba ativa via `.nav-desktop-btn`, adicionado `display: contents` em `.left-column`/`.middle-column`, grade `390px 1fr` em `#panel-stats.active-tab .charts-stack` e grade 2 colunas em `#panel-settings.active-tab .ajustes-card`, mantendo `#panel-camera:not(.active-tab)` oculto offscreen sem pausar o `<video>`.
+  3. **Histórico de Rodadas e `previousRound` em RAM (`edit/src/ballistics_echarts.js`):**
+     - `saveRoundSnapshot()` passou a retornar o `snapshot` salvo.
+     - `archiveAndPrepareNextRound()` agora salva o snapshot da rodada com disparos, atribui `analyticsState.previousRound` e preserva `roundsHistory` em RAM durante a sessão aberta (limpando apenas em `resetAllRounds()` ou ao recarregar/fechar a página).
+  4. **Testes (`test/test_frontend_diagnostics.py`):**
+     - Promovidos os 5 testes da Entrega 3 para guardas de regressão (`test_entrega3_*`) e adicionados `test_entrega3_bottom_nav_4_colunas` e `test_entrega3_multiplas_rodadas_sem_stop_preservam_historico_e_radar`.
+* **Como Testar:**
+  - `node --check edit/src/app.js && node --check edit/src/ballistics_echarts.js`
+  - `.venv/bin/python3 -m unittest discover -s test -p test_frontend_diagnostics.py -v` → `Ran 48 tests ... OK (expected failures=1)`.
+
+---
+
+## [2026-11-25 11:38] - Etapa 5 do Plano de Front-end (Entrega 4): Integração Assíncrona Não-Bloqueante com `POST /api/sessions`
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluído (conforme `Regras/11_plano_diagnostico_e_melhoria_frontend.md`, Etapa 5 / Entrega 4)
+* **Motivo da Alteração:** Conectar o motor de rodadas do front-end (`ballistics_echarts.js`) ao endpoint `POST /api/sessions` do back-end SQLite WAL (`edit/tools/servidor_dev.py`) de forma assíncrona, não-bloqueante e com *silent fallback* para preservar o modo 100% offline no APK Android.
+* **Modificações Realizadas:**
+  1. **Vínculo de `session_id` (`edit/src/app.js`):**
+     - Passado o callback `getSessionId: () => state.sessionId` em `window.TargetAnalytics?.initUI(...)`.
+  2. **Envio Assíncrono Não-Bloqueante (`edit/src/ballistics_echarts.js`):**
+     - Implementados `_resolveSessionId()`, `buildSessionPayload(snapshot)` e `sendRoundToBackend(snapshot)` utilizando `fetch('/api/sessions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true })`.
+     - Integrado o envio em `stopCurrentRound()` e `archiveAndPrepareNextRound()` apenas quando há disparos válidos (`shots.length > 0`), com controle de deduplicação `lastSyncedRoundKey` (evita reenvio caso `archiveAndPrepareNextRound` ocorra após `stopCurrentRound`), respeito ao limite de `65536` bytes e *silent fallback* (`try/catch` + `.catch(() => {})` + ignorando protocolo `file:`) para operação offline sem erros.
+  3. **Testes (`test/test_frontend_diagnostics.py`):**
+     - Promovido `test_entrega4_frontend_envia_rodadas_ao_backend` para guarda de regressão e adicionados `test_entrega4_sync_round_envia_sem_duplicar_e_silent_fallback_offline` e `test_entrega4_end_to_end_ballistics_para_servidor_dev` (validando `202 Accepted` e persistência via `GET /api/sessions`).
+* **Como Testar:**
+  - `node --check edit/src/app.js && node --check edit/src/ballistics_echarts.js`
+  - `.venv/bin/python3 -m unittest discover -s test -p test_frontend_diagnostics.py -v` → `Ran 50 tests ... OK`.

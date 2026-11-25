@@ -64,8 +64,8 @@ import servidor_dev  # noqa: E402
 NODE_BIN = shutil.which("node")
 requires_node = unittest.skipIf(NODE_BIN is None, "Node.js não encontrado no PATH")
 
-# IDs referenciados no JS mas ausentes no DOM (diagnóstico 1.8). Qualquer órfão NOVO quebra a suíte.
-KNOWN_ORPHAN_IDS = {"btn-beep-test"}
+# IDs referenciados no JS mas ausentes no DOM. Qualquer órfão NOVO quebra a suíte.
+KNOWN_ORPHAN_IDS = set()
 
 TARGET_W, TARGET_H = 600, 800
 SUBPIXEL_TOLERANCE_PX = 1.5
@@ -329,18 +329,22 @@ class TestDomIntegrity(unittest.TestCase):
             self.assertRegex(self.html, rf'class="nav-item[^"]*"\s+data-target="{target}"')
             self.assertRegex(self.html, rf'class="nav-desktop-btn[^"]*"\s+data-target="{target}"')
 
-    @unittest.expectedFailure
-    def test_defeito_1_6_1_8_zero_ids_orfaos(self):
-        """[Entrega 2] `#btn-beep-test` ainda não existe no DOM (código morto)."""
+    def test_entrega2_zero_ids_orfaos(self):
+        """[Entrega 2] Todos os IDs referenciados no JS existem no DOM (órfãos removidos)."""
         self.assertEqual(self.missing, [])
+
+    def test_entrega2_zero_referencias_mortas_em_app_js(self):
+        """[Entrega 2] Referências a controles removidos não devem restar em app.js (evita ReferenceError)."""
+        dead_syms = ("btnToggleCamera", "btnFlip", "btnBeepTest", "tabPip", "tabTarget", "tabCamera")
+        hits = [sym for sym in dead_syms if re.search(rf"\b{sym}\b", self.app)]
+        self.assertEqual(hits, [])
 
     def test_entrega1_botao_calibracao_manual_no_dom(self):
         """[Entrega 1] Fallback manual de 4 pontos acessível na Aba 1."""
         self.assertIn("btn-manual-calibrate", self.dom_ids)
 
-    @unittest.expectedFailure
-    def test_defeito_1_3_zero_modulos_bloqueados(self):
-        """[Entrega 3] Aba 3, Shot Timer, KPIs e Perfil/Zonas presos em `.is-hidden-module`."""
+    def test_entrega3_zero_modulos_bloqueados(self):
+        """[Entrega 3] Aba 3, Shot Timer, KPIs e Perfil/Zonas liberados (sem .is-hidden-module)."""
         hidden = []
         for m in re.finditer(r"<(\w+)([^>]*\bclass=\"[^\"]*\bis-hidden-module\b[^\"]*\"[^>]*)>", self.html):
             attrs = m.group(2)
@@ -350,8 +354,7 @@ class TestDomIntegrity(unittest.TestCase):
         record("2_integridade_dom", "modulos_ocultos_is_hidden_module", hidden)
         self.assertEqual(hidden, [])
 
-    @unittest.expectedFailure
-    def test_defeito_1_3_layout_desktop_390px_1fr(self):
+    def test_entrega3_layout_desktop_390px_1fr(self):
         """[Entrega 3] Regras/05 exige grid Desktop `390px 1fr` (>= 1080px)."""
         block = extract_css_block(self.css, r"@media\s*\(\s*min-width\s*:\s*1080px\s*\)")
         cols = re.search(r"grid-template-columns\s*:\s*([^;]+);", block)
@@ -359,9 +362,8 @@ class TestDomIntegrity(unittest.TestCase):
         self.assertIsNotNone(cols)
         self.assertRegex(cols.group(1), r"^\s*390px\s+1fr\s*$")
 
-    @unittest.expectedFailure
-    def test_defeito_1_3_desktop_respeita_aba_ativa(self):
-        """[Entrega 3] No Desktop, `.tab-card {display:block}` exibe todas as abas e anula a navegação."""
+    def test_entrega3_desktop_respeita_aba_ativa(self):
+        """[Entrega 3] No Desktop, `.tab-card` não é forçado a `display:block`; navegação segmentada funciona."""
         block = extract_css_block(self.css, r"@media\s*\(\s*min-width\s*:\s*1080px\s*\)")
         forced = []
         for m in re.finditer(r"([^{}]+)\{([^{}]*)\}", block):
@@ -370,6 +372,13 @@ class TestDomIntegrity(unittest.TestCase):
                 forced += [s for s in selectors if re.search(r"\.tab-card(?![\w-])(?!\.active-tab)", s)]
         record("2_integridade_dom", "desktop_tab_card_forcado_block", forced)
         self.assertEqual(forced, [])
+
+    def test_entrega3_bottom_nav_4_colunas(self):
+        """[Entrega 3] Navegação inferior mobile comporta as 4 abas em grade 4 colunas."""
+        block = extract_css_block(self.css, r"\.bottom-nav\b")
+        cols = re.search(r"grid-template-columns\s*:\s*([^;]+);", block)
+        self.assertIsNotNone(cols)
+        self.assertRegex(cols.group(1), r"repeat\(\s*4\s*,\s*1fr\s*\)")
 
     def test_entrega1_banner_de_erro_da_camera_visivel(self):
         """[Entrega 1] Erros de getUserMedia exibem banner visível (#camera-error-banner) no card de permissão."""
@@ -381,9 +390,8 @@ class TestDomIntegrity(unittest.TestCase):
         self.assertIn("camera-error-banner", self.dom_ids)
         self.assertRegex(catch_body, r"cameraErrorBanner|camera-error-banner")
 
-    @unittest.expectedFailure
-    def test_defeito_1_8_zero_botoes_mortos_sr_only(self):
-        """[Entrega 2] Botões legados escondidos em `.sr-only` (#tab-pip, #tab-target, #tab-camera, #btn-flip...)."""
+    def test_entrega2_zero_botoes_mortos_sr_only(self):
+        """[Entrega 2] Botões legados escondidos em `.sr-only` removidos do DOM."""
         dead = re.findall(r'<button[^>]*id="([^"]+)"[^>]*class="sr-only"', self.html)
         record("2_integridade_dom", "botoes_mortos_sr_only", dead)
         self.assertEqual(dead, [])
@@ -860,36 +868,205 @@ class TestPerformanceAndRounds(unittest.TestCase):
         self.assertFalse(r["previousRound"])
         self.assertEqual(r["roundNumber"], 1)
 
-    @unittest.expectedFailure
-    def test_defeito_1_7_warp_sem_alocacoes_por_pixel(self):
-        """[Entrega 2] 480.000 chamadas a projectPoint (~960.000 objetos {x,y}) por Auto-Lock."""
+    def test_entrega2_warp_sem_alocacoes_por_pixel(self):
+        """[Entrega 2] warpTargetView() inline Zero-GC sem chamadas a projectPoint no loop 600x800."""
         self.assertEqual(self.warp["projectPointCalls"], 0)
 
-    @unittest.expectedFailure
-    def test_defeito_1_2_buffers_reciclados_reutilizados(self):
-        """[Entrega 2] recycledArucoBuffer / recycledLaserBuffer são gravados e nunca lidos."""
+    def test_entrega2_buffers_reciclados_reutilizados(self):
+        """[Entrega 2] recycledArucoBuffer / recycledLaserBuffer são lidos e reutilizados no ping-pong."""
         reads = {}
         for name in ("recycledArucoBuffer", "recycledLaserBuffer"):
             reads[name] = len(re.findall(r"state\.%s\b(?!\s*=(?!=))" % name, self.app))
         record("4_performance", "leituras_buffers_reciclados", reads)
         self.assertTrue(all(v > 0 for v in reads.values()), reads)
 
-    @unittest.expectedFailure
-    def test_defeito_1_8_metricas_sem_loop_quadratico_duplicado(self):
-        """[Entrega 2] updateBallisticMetrics() recalcula ES/MR em O(S^2) em vez de usar computeRoundSummary()."""
+    def test_entrega2_ping_pong_buffers_reutilizados_em_execucao(self):
+        """[Entrega 2] processTargetDetection() e detectLaserImpulse() transferem o buffer reciclado quando o tamanho bate."""
+        script = r"""
+        const fs = require("fs");
+        const vm = require("vm");
+        const input = JSON.parse(fs.readFileSync(0, "utf8"));
+        const postedAruco = [];
+        const postedLaser = [];
+        const arucoBuf = new ArrayBuffer(640 * 480 * 4);
+        const laserBuf = new ArrayBuffer(200 * 200 * 4);
+        const mismatchBuf = new ArrayBuffer(16);
+
+        const ctx = {
+          Array, ArrayBuffer, Uint8ClampedArray, Map, Math, Number,
+          workersSupported: true,
+          arucoWorker: { postMessage(msg, xfer) { postedAruco.push({msg, xfer}); } },
+          laserWorker: { postMessage(msg, xfer) { postedLaser.push({msg, xfer}); } },
+          cameraCanvas: { width: 640, height: 480 },
+          cameraCtx: {
+            getImageData(x, y, w, h) {
+              const d = new Uint8ClampedArray(w * h * 4);
+              d[0] = 123; d[1] = 45;
+              return { data: d };
+            }
+          },
+          extractLaserRoiImageData(sx, sy, rw, rh) {
+            const d = new Uint8ClampedArray(rw * rh * 4);
+            d[0] = 210; d[1] = 10;
+            return { data: d };
+          },
+          state: {
+            isTargetLocked: false, manualCalibrationMode: false,
+            arucoWorkerBusy: false, laserWorkerBusy: false,
+            recycledArucoBuffer: arucoBuf,
+            recycledLaserBuffer: laserBuf,
+            markerCache: new Map(), markerCacheTtlMs: 200,
+            laserWarmupUntil: 0,
+            targetCorners: { tl: {x: 100, y: 100}, tr: {x: 252, y: 100}, br: {x: 252, y: 252}, bl: {x: 100, y: 252} },
+            threshold: 215, colorPurity: 42, lastShotTimestamp: 0, cooldownMs: 95
+          },
+          console: { warn() {} }
+        };
+        vm.createContext(ctx);
+        vm.runInContext(
+          input.fns.copyIntoRecycledBuffer + "\n" +
+          input.fns.processTargetDetection + "\n" +
+          input.fns.detectLaserImpulse,
+          ctx
+        );
+        ctx.processTargetDetection(1000);
+        const arucoReused = postedAruco[0].msg.payload.buffer === arucoBuf &&
+          postedAruco[0].xfer[0] === arucoBuf &&
+          ctx.state.recycledArucoBuffer === null &&
+          new Uint8ClampedArray(arucoBuf)[0] === 123;
+
+        ctx.detectLaserImpulse(2000);
+        const laserReused = postedLaser[0].msg.payload.buffer === laserBuf &&
+          postedLaser[0].xfer[0] === laserBuf &&
+          ctx.state.recycledLaserBuffer === null &&
+          new Uint8ClampedArray(laserBuf)[0] === 210;
+
+        // Mismatch de tamanho deve cair para buffer novo sem erro
+        ctx.state.arucoWorkerBusy = false;
+        ctx.state.recycledArucoBuffer = mismatchBuf;
+        ctx.processTargetDetection(3000);
+        const mismatchFallback = postedAruco[1].msg.payload.buffer !== mismatchBuf &&
+          postedAruco[1].msg.payload.buffer.byteLength === 640 * 480 * 4 &&
+          ctx.state.recycledArucoBuffer === null;
+
+        console.log(JSON.stringify({ arucoReused, laserReused, mismatchFallback }));
+        """
+        res = run_node(script, {"fns": {
+            "copyIntoRecycledBuffer": extract_js_function(self.app, "copyIntoRecycledBuffer"),
+            "processTargetDetection": extract_js_function(self.app, "processTargetDetection"),
+            "detectLaserImpulse": extract_js_function(self.app, "detectLaserImpulse"),
+        }})
+        self.assertTrue(res["arucoReused"], res)
+        self.assertTrue(res["laserReused"], res)
+        self.assertTrue(res["mismatchFallback"], res)
+
+    def test_entrega2_metricas_sem_loop_quadratico_duplicado(self):
+        """[Entrega 2] updateBallisticMetrics() delega em O(1)/O(S) para computeRoundSummary()."""
         src = extract_js_function(self.app, "updateBallisticMetrics")
-        record("4_performance", "updateBallisticMetrics_loops_for", len(re.findall(r"\bfor\s*\(", src)))
+        for_count = len(re.findall(r"\bfor\s*\(", src))
+        record("4_performance", "updateBallisticMetrics_loops_for", for_count)
+        self.assertEqual(for_count, 0)
         self.assertIn("computeRoundSummary", src)
 
-    @unittest.expectedFailure
-    def test_defeito_1_6_historico_preservado_em_nova_rodada(self):
-        """[Entrega 3] archiveAndPrepareNextRound() zera roundsHistory durante a sessão ativa."""
+    def test_entrega2_update_ballistic_metrics_calcula_es_e_mr(self):
+        """[Entrega 2] updateBallisticMetrics() atualiza ES/MR via TargetAnalytics.computeRoundSummary()."""
+        script = r"""
+        const fs = require("fs");
+        const vm = require("vm");
+        const input = JSON.parse(fs.readFileSync(0, "utf8"));
+        const TA = require(input.ballistics);
+        const esEl = { textContent: "" };
+        const mrEl = { textContent: "" };
+        const ctx = {
+          state: { shots: [] },
+          statExtremeSpread: esEl,
+          statMeanRadius: mrEl,
+          window: { TargetAnalytics: TA }
+        };
+        vm.createContext(ctx);
+        vm.runInContext(input.fn, ctx);
+
+        ctx.updateBallisticMetrics();
+        const empty = { es: esEl.textContent, mr: mrEl.textContent };
+
+        ctx.state.shots = [{ x: 300, y: 400, points: 10, zone: "X", totalTime: 0.9 }];
+        ctx.updateBallisticMetrics();
+        const one = { es: esEl.textContent, mr: mrEl.textContent };
+
+        ctx.state.shots = [
+          { x: 300, y: 400, points: 10, zone: "X", totalTime: 0.9 },
+          { x: 330, y: 440, points: 9, zone: "9", totalTime: 1.2 },
+          { x: 300, y: 400, points: 10, zone: "X", totalTime: 1.5 }
+        ];
+        ctx.updateBallisticMetrics();
+        const three = { es: esEl.textContent, mr: mrEl.textContent };
+        console.log(JSON.stringify({ empty, one, three }));
+        """
+        res = run_node(script, {
+            "ballistics": str(BALLISTICS_JS),
+            "fn": extract_js_function(self.app, "updateBallisticMetrics"),
+        })
+        self.assertEqual(res["empty"], {"es": "-- px", "mr": "-- px"})
+        self.assertEqual(res["one"], {"es": "0.0 px", "mr": "0.0 px"})
+        self.assertEqual(res["three"]["es"], "50.0 px")
+        self.assertEqual(res["three"]["mr"], "22.2 px")
+
+    def test_entrega3_historico_preservado_em_nova_rodada(self):
+        """[Entrega 3] archiveAndPrepareNextRound() preserva roundsHistory em RAM durante a sessão ativa."""
         self.assertEqual(self.rounds["afterArchive"]["history"], 1)
 
-    @unittest.expectedFailure
-    def test_defeito_1_6_previous_round_alimenta_radar(self):
-        """[Entrega 3] previousRound nunca recebe valor -> Radar Atual vs Anterior sempre vazio."""
+    def test_entrega3_previous_round_alimenta_radar(self):
+        """[Entrega 3] previousRound é preenchido ao arquivar rodada para alimentar o Radar Atual vs Anterior."""
         self.assertTrue(self.rounds["afterArchive"]["previousRound"])
+
+    def test_entrega3_multiplas_rodadas_sem_stop_preservam_historico_e_radar(self):
+        """[Entrega 3] Avançar rodadas direto via NOVA RODADA salva snapshot, atualiza previousRound e zera só no resetAllRounds()."""
+        script = r"""
+        const fs = require("fs");
+        const input = JSON.parse(fs.readFileSync(0, "utf8"));
+        const TA = require(input.ballistics);
+        TA.resetAllRounds();
+
+        // Rodada 1 direto para NOVA RODADA sem stopCurrentRound()
+        TA.syncShotsFromApp([
+          {id: 1, x: 300, y: 400, split: "0.00", totalTime: 0.85},
+          {id: 2, x: 315, y: 390, split: "0.25", totalTime: 1.10}
+        ]);
+        TA.archiveAndPrepareNextRound(false);
+        const afterR1 = TA.getState();
+        const r1Summary = {
+          historyLen: afterR1.roundsHistory.length,
+          prevRoundNum: afterR1.previousRound ? afterR1.previousRound.roundNumber : null,
+          roundNumber: afterR1.roundNumber,
+          currentShots: afterR1.currentShots.length
+        };
+
+        // Rodada 2
+        TA.syncShotsFromApp([
+          {id: 1, x: 280, y: 420, split: "0.00", totalTime: 0.95},
+          {id: 2, x: 325, y: 375, split: "0.35", totalTime: 1.30}
+        ]);
+        TA.archiveAndPrepareNextRound(false);
+        const afterR2 = TA.getState();
+        const r2Summary = {
+          historyLen: afterR2.roundsHistory.length,
+          prevRoundNum: afterR2.previousRound ? afterR2.previousRound.roundNumber : null,
+          roundNumber: afterR2.roundNumber,
+          historyNums: afterR2.roundsHistory.map(r => r.roundNumber)
+        };
+
+        TA.resetAllRounds();
+        const afterReset = TA.getState();
+        console.log(JSON.stringify({
+          r1Summary,
+          r2Summary,
+          resetOk: afterReset.roundsHistory.length === 0 && afterReset.previousRound === null && afterReset.roundNumber === 1
+        }));
+        """
+        res = run_node(script, {"ballistics": str(BALLISTICS_JS)})
+        self.assertEqual(res["r1Summary"], {"historyLen": 1, "prevRoundNum": 1, "roundNumber": 2, "currentShots": 0})
+        self.assertEqual(res["r2Summary"], {"historyLen": 2, "prevRoundNum": 2, "roundNumber": 3, "historyNums": [1, 2]})
+        self.assertTrue(res["resetOk"])
 
 
 # =====================================================================
@@ -997,13 +1174,163 @@ class TestFrontendBackendContract(unittest.TestCase):
         for key in ("points", "hitFactor", "time", "shots", "zoneCounts"):
             self.assertEqual(row["payload"][key], payload[key], key)
 
-    @unittest.expectedFailure
-    def test_defeito_1_1_frontend_envia_rodadas_ao_backend(self):
-        """[Entrega 4] Não há nenhum fetch('/api/sessions') no front-end."""
+    def test_entrega4_frontend_envia_rodadas_ao_backend(self):
+        """[Entrega 4] Front-end envia séries finalizadas via POST /api/sessions com keepalive."""
         pattern = r"fetch\(\s*['\"`][^'\"`]*api/sessions"
         hits = {p.name: len(re.findall(pattern, read(p))) for p in (APP_JS, BALLISTICS_JS)}
         record("5_contrato_backend", "fetch_api_sessions_no_frontend", hits)
         self.assertTrue(any(hits.values()), hits)
+        self.assertIn("keepalive: true", read(BALLISTICS_JS))
+
+    def test_entrega4_sync_round_envia_sem_duplicar_e_silent_fallback_offline(self):
+        """[Entrega 4] stopCurrentRound/archiveAndPrepareNextRound disparam POST único e silenciam falha offline."""
+        script = r"""
+        const fs = require("fs");
+        const vm = require("vm");
+        const input = JSON.parse(fs.readFileSync(0, "utf8"));
+        const calls = [];
+        let mode = "ok";
+
+        const sandbox = {
+          console, Math, Number, String, Array, Object, JSON, Date,
+          performance: { now: () => 1000 },
+          crypto: { randomUUID: () => "sess-uuid-42" },
+          fetch: (url, opts) => {
+            calls.push({ url, opts });
+            if (mode === "throw") throw new Error("Network disabled");
+            if (mode === "reject") return Promise.reject(new Error("Offline APK"));
+            return Promise.resolve({ ok: true, status: 202 });
+          },
+          module: { exports: {} },
+          exports: {}
+        };
+        sandbox.globalThis = sandbox;
+        vm.createContext(sandbox);
+        vm.runInContext(fs.readFileSync(input.ballistics, "utf8"), sandbox);
+        const TA = sandbox.module.exports;
+
+        TA.initUI({ getSessionId: () => "sess-uuid-42" });
+
+        // 0 tiros nao deve enviar POST
+        TA.stopCurrentRound();
+        const callsAfterEmpty = calls.length;
+
+        // Rodada 1: stopCurrentRound envia 1x; archive logo em seguida nao duplica
+        TA.syncShotsFromApp([
+          { id: 1, x: 300, y: 400, split: "0.00", totalTime: 0.85 },
+          { id: 2, x: 330, y: 380, split: "0.31", totalTime: 1.16 }
+        ]);
+        TA.stopCurrentRound();
+        const callsAfterStop1 = calls.length;
+        TA.archiveAndPrepareNextRound(false);
+        const callsAfterArchive1 = calls.length;
+
+        // Rodada 2 direto via archiveAndPrepareNextRound envia 1x (mesmo com fetch rejeitando offline)
+        mode = "reject";
+        TA.syncShotsFromApp([{ id: 1, x: 305, y: 405, split: "0.00", totalTime: 0.90 }]);
+        TA.archiveAndPrepareNextRound(false);
+        const callsAfterR2Reject = calls.length;
+
+        // Rodada 3 com fetch lancando excecao sincrona nao quebra a UI
+        mode = "throw";
+        TA.syncShotsFromApp([{ id: 1, x: 295, y: 395, split: "0.00", totalTime: 1.05 }]);
+        TA.stopCurrentRound();
+        const callsAfterR3Throw = calls.length;
+
+        const firstPayload = JSON.parse(calls[0].opts.body);
+        const secondPayload = JSON.parse(calls[1].opts.body);
+        console.log(JSON.stringify({
+          callsAfterEmpty, callsAfterStop1, callsAfterArchive1,
+          callsAfterR2Reject, callsAfterR3Throw,
+          url: calls[0].url, method: calls[0].opts.method, keepalive: calls[0].opts.keepalive,
+          firstPayload, secondPayload
+        }));
+        """
+        res = run_node(script, {"ballistics": str(BALLISTICS_JS)})
+        self.assertEqual(res["callsAfterEmpty"], 0)
+        self.assertEqual(res["callsAfterStop1"], 1)
+        self.assertEqual(res["callsAfterArchive1"], 1)
+        self.assertEqual(res["callsAfterR2Reject"], 2)
+        self.assertEqual(res["callsAfterR3Throw"], 3)
+        self.assertEqual(res["url"], "/api/sessions")
+        self.assertEqual(res["method"], "POST")
+        self.assertTrue(res["keepalive"])
+        self.assertEqual(res["firstPayload"]["session_id"], "sess-uuid-42-r1")
+        self.assertEqual(res["secondPayload"]["session_id"], "sess-uuid-42-r2")
+        self.assertEqual(len(res["firstPayload"]["shots"]), 2)
+
+    def test_entrega4_end_to_end_ballistics_para_servidor_dev(self):
+        """[Entrega 4] Payload emitido por ballistics_echarts.js é aceito (202) e persistido no servidor_dev."""
+        script = r"""
+        const fs = require("fs");
+        const vm = require("vm");
+        const input = JSON.parse(fs.readFileSync(0, "utf8"));
+        const captured = [];
+        const sandbox = {
+          console, Math, Number, String, Array, Object, JSON, Date,
+          performance: { now: () => 2000 },
+          fetch: (url, opts) => { captured.push({ url, body: opts.body }); return Promise.resolve({ status: 202 }); },
+          module: { exports: {} },
+          exports: {}
+        };
+        sandbox.globalThis = sandbox;
+        vm.createContext(sandbox);
+        vm.runInContext(fs.readFileSync(input.ballistics, "utf8"), sandbox);
+        const TA = sandbox.module.exports;
+        TA.initUI({ getSessionId: () => "e2e-session-01" });
+        TA.syncShotsFromApp([
+          { id: 1, x: 300, y: 400, split: "0.00", totalTime: 0.80 },
+          { id: 2, x: 320, y: 390, split: "0.28", totalTime: 1.08 }
+        ]);
+        TA.stopCurrentRound();
+        console.log(JSON.stringify({ body: captured[0].body }));
+        """
+        raw_body = run_node(script, {"ballistics": str(BALLISTICS_JS)})["body"]
+        payload = json.loads(raw_body)
+        cert_path, key_path = servidor_dev.gerar_certificado_autoassinado()
+        ctx = servidor_dev.create_ssl_context(cert_path, key_path)
+        client_ctx = ssl._create_unverified_context()
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            httpd = servidor_dev.ThreadedHTTPSServer(
+                ("127.0.0.1", 0), servidor_dev.DevRequestHandler, max_workers=4,
+                db_path=Path(tmp_dir) / "sessions.db",
+            )
+            port = httpd.server_address[1]
+            httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
+            prev_quiet = getattr(servidor_dev.DevRequestHandler, "quiet_logs", None)
+            servidor_dev.DevRequestHandler.quiet_logs = True
+            t = threading.Thread(target=httpd.serve_forever, daemon=True)
+            t.start()
+            try:
+                conn = http.client.HTTPSConnection("127.0.0.1", port, context=client_ctx, timeout=5)
+                try:
+                    encoded = raw_body.encode("utf-8")
+                    conn.request("POST", "/api/sessions", body=encoded,
+                                 headers={"Content-Type": "application/json", "Content-Length": str(len(encoded))})
+                    r_post = conn.getresponse()
+                    r_post.read()
+                    self.assertEqual(r_post.status, 202)
+
+                    rows = []
+                    for _ in range(50):
+                        conn.request("GET", f"/api/sessions?limit=5&target={payload['target']}")
+                        r_get = conn.getresponse()
+                        data = json.loads(r_get.read().decode("utf-8"))
+                        if data["count"] >= 1:
+                            rows = data["sessions"]
+                            break
+                        time.sleep(0.02)
+                finally:
+                    conn.close()
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+                if prev_quiet is not None:
+                    servidor_dev.DevRequestHandler.quiet_logs = prev_quiet
+
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["session_id"], "e2e-session-01-r1")
+        self.assertEqual(rows[0]["shot_count"], 2)
 
 
 if __name__ == "__main__":

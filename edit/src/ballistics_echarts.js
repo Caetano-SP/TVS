@@ -96,6 +96,8 @@
     currentShots: [],
     previousRound: null,
     roundsHistory: [],
+    sessionId: null,
+    lastSyncedRoundKey: null,
     charts: {
       targetMap: null,
       hfGauge: null,
@@ -104,6 +106,7 @@
       roundsEvolution: null
     },
     callbacks: {
+      getSessionId: null,
       onClearShots: null,
       onShotsChanged: null
     }
@@ -793,11 +796,74 @@
     analyticsState.roundState = 'stopped';
 
     if (analyticsState.currentShots.length > 0) {
-      saveRoundSnapshot();
+      const snapshot = saveRoundSnapshot();
+      sendRoundToBackend(snapshot);
     }
     updateRoundKpisUI();
     updateAllCharts();
     renderRoundsHistoryTable();
+  }
+
+  function _resolveSessionId() {
+    if (typeof analyticsState.callbacks.getSessionId === 'function') {
+      const extId = analyticsState.callbacks.getSessionId();
+      if (extId) return String(extId);
+    }
+    if (!analyticsState.sessionId) {
+      analyticsState.sessionId = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+        ? crypto.randomUUID()
+        : `sess_${Date.now()}`;
+    }
+    return analyticsState.sessionId;
+  }
+
+  function buildSessionPayload(snapshot) {
+    const baseSessionId = _resolveSessionId();
+    const roundNum = Number(snapshot.roundNumber) || 1;
+    return {
+      session_id: `${baseSessionId}-r${roundNum}`,
+      target: snapshot.profile || getActiveProfile(),
+      shots: (snapshot.shots || []).map(({ id, x, y, split, totalTime, zone, points }) => ({
+        id, x, y, split, totalTime, zone, points
+      })),
+      points: snapshot.points,
+      hitFactor: snapshot.hitFactor,
+      time: snapshot.time,
+      accuracyPct: snapshot.accuracyPct,
+      extremeSpread: snapshot.extremeSpread,
+      meanRadius: snapshot.meanRadius,
+      zoneCounts: snapshot.zoneCounts,
+      roundNumber: roundNum
+    };
+  }
+
+  function sendRoundToBackend(snapshot) {
+    if (!snapshot || !Array.isArray(snapshot.shots) || snapshot.shots.length === 0) return false;
+    if (typeof fetch !== 'function') return false;
+    if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') return false;
+
+    const syncKey = `${snapshot.roundNumber}:${snapshot.shotCount}:${snapshot.time}:${snapshot.points}`;
+    if (analyticsState.lastSyncedRoundKey === syncKey) return false;
+
+    try {
+      const payload = buildSessionPayload(snapshot);
+      const body = JSON.stringify(payload);
+      if (body.length > 65536) return false;
+
+      analyticsState.lastSyncedRoundKey = syncKey;
+      const req = fetch('/api/sessions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+        keepalive: true
+      });
+      if (req && typeof req.catch === 'function') {
+        req.catch(() => {});
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   function saveRoundSnapshot() {
@@ -826,6 +892,7 @@
       }
     }
     persistRounds();
+    return snapshot;
   }
 
   function archiveAndPrepareNextRound(clearCanvasViaCallback = true) {
@@ -838,16 +905,19 @@
       analyticsState.prepareTimerId = null;
     }
 
-    // Modo volatil: descarta disparos e historico ao encerrar/iniciar nova rodada
+    // Mantem previousRound e roundsHistory em RAM durante a sessao ativa (limpos apenas no resetAllRounds)
     if (analyticsState.currentShots.length > 0) {
+      const snapshot = saveRoundSnapshot();
+      analyticsState.previousRound = snapshot;
+      sendRoundToBackend(snapshot);
       analyticsState.roundNumber += 1;
+    } else if (analyticsState.roundsHistory.length > 0 && !analyticsState.previousRound) {
+      analyticsState.previousRound = analyticsState.roundsHistory[analyticsState.roundsHistory.length - 1];
     }
 
     analyticsState.roundState = 'idle';
     analyticsState.elapsedSeconds = 0;
     analyticsState.currentShots = [];
-    analyticsState.previousRound = null;
-    analyticsState.roundsHistory = [];
 
     if (clearCanvasViaCallback && typeof analyticsState.callbacks.onClearShots === 'function') {
       analyticsState.callbacks.onClearShots();
@@ -874,6 +944,7 @@
     analyticsState.currentShots = [];
     analyticsState.previousRound = null;
     analyticsState.roundsHistory = [];
+    analyticsState.lastSyncedRoundKey = null;
     try {
       if (typeof localStorage !== 'undefined') localStorage.removeItem(ROUNDS_STORAGE_KEY);
     } catch (e) {}

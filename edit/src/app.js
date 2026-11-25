@@ -14,9 +14,6 @@ const targetCanvas = document.getElementById("calibrated-canvas");
 const targetCtx = targetCanvas.getContext("2d");
 
 const workspace = document.getElementById("workspace");
-const tabPip = document.getElementById("tab-pip");
-const tabTarget = document.getElementById("tab-target");
-const tabCamera = document.getElementById("tab-camera");
 
 const cameraSelect = document.getElementById("camera-select");
 const fpsSelect = document.getElementById("fps-select");
@@ -47,13 +44,10 @@ const cameraErrorTitle = document.getElementById("camera-error-title");
 const cameraErrorMsg = document.getElementById("camera-error-msg");
 const statusDot = document.getElementById("status-dot");
 
-const btnToggleCamera = document.getElementById("btn-toggle-camera");
 const btnRecalibrate = document.getElementById("btn-recalibrate");
 const btnManualCalibrate = document.getElementById("btn-manual-calibrate");
-const btnFlip = document.getElementById("btn-flip");
 const chkFlip = document.getElementById("chk-flip");
 const darkModeToggle = document.getElementById("darkModeToggle");
-const btnBeepTest = document.getElementById("btn-beep-test");
 const btnClearShots = document.getElementById("btn-clear-shots");
 const btnClearShotsStats = document.getElementById("btn-clear-shots-stats");
 const shotsHistoryBody = document.getElementById("shots-history-body");
@@ -442,6 +436,14 @@ function identifyTargetCorners(markers) {
 // ========================================================
 // 5. Motor de Processamento de Visao Computacional
 // ========================================================
+function copyIntoRecycledBuffer(recycledBuffer, srcData) {
+  if (recycledBuffer instanceof ArrayBuffer && recycledBuffer.byteLength === srcData.byteLength) {
+    new Uint8ClampedArray(recycledBuffer).set(srcData);
+    return recycledBuffer;
+  }
+  return null;
+}
+
 function processTargetDetection(now) {
   // Se o alvo ja esta travado, nao gasta CPU procurando marcadores
   if (state.isTargetLocked || state.manualCalibrationMode) {
@@ -457,7 +459,9 @@ function processTargetDetection(now) {
     state.arucoWorkerBusy = true;
     try {
       const imgData = cameraCtx.getImageData(0, 0, w, h);
-      const buf = imgData.data.buffer;
+      const reusedBuf = copyIntoRecycledBuffer(state.recycledArucoBuffer, imgData.data);
+      state.recycledArucoBuffer = null;
+      const buf = reusedBuf || imgData.data.buffer;
       arucoWorker.postMessage({
         type: "detect",
         payload: {
@@ -690,6 +694,7 @@ function unlockTarget() {
   state.markerCache.clear();
   state.arucoWorkerBusy = false;
   state.laserWorkerBusy = false;
+  state.recycledLaserBuffer = null;
   state.laserBgBuffer = null;
   state.laserWasActive = false;
   state.lastLaserTriggerX = -9999;
@@ -765,30 +770,41 @@ function warpTargetView(forceCapture = false) {
 
     const camImg = cameraCtx.getImageData(0, 0, cw, ch);
     const camData = camImg.data;
-    const targetImg = targetCtx.createImageData(tw, th);
+    const targetImg = (state.lockedTargetImageData &&
+      state.lockedTargetImageData.width === tw &&
+      state.lockedTargetImageData.height === th)
+      ? state.lockedTargetImageData
+      : targetCtx.createImageData(tw, th);
     const targetData = targetImg.data;
 
-    // Warp de alta precisão
-    for (let ty = 0; ty < th; ty++) {
-      const rowOffset = ty * tw * 4;
-      for (let tx = 0; tx < tw; tx++) {
-        const srcPt = Homography.projectPoint(H_inv, { x: tx, y: ty });
-        const sx = Math.round(srcPt.x);
-        const sy = Math.round(srcPt.y);
+    // Warp Zero-GC inline (sem alocacao de objetos {x, y} no loop 600x800)
+    const h00 = H_inv[0][0], h01 = H_inv[0][1], h02 = H_inv[0][2];
+    const h10 = H_inv[1][0], h11 = H_inv[1][1], h12 = H_inv[1][2];
+    const h20 = H_inv[2][0], h21 = H_inv[2][1], h22 = H_inv[2][2];
 
-        const tidx = rowOffset + (tx * 4);
+    for (let ty = 0; ty < th; ty++) {
+      let u = h01 * ty + h02;
+      let v = h11 * ty + h12;
+      let w = h21 * ty + h22;
+      let tidx = ty * tw * 4;
+      for (let tx = 0; tx < tw; tx++, u += h00, v += h10, w += h20, tidx += 4) {
+        let sx = 0;
+        let sy = 0;
+        if (w > 1e-8 || w < -1e-8) {
+          sx = Math.round(u / w);
+          sy = Math.round(v / w);
+        }
         if (sx >= 0 && sx < cw && sy >= 0 && sy < ch) {
           const sidx = (sy * cw + sx) * 4;
           targetData[tidx] = camData[sidx];
           targetData[tidx + 1] = camData[sidx + 1];
           targetData[tidx + 2] = camData[sidx + 2];
-          targetData[tidx + 3] = 255;
         } else {
           targetData[tidx] = 20;
           targetData[tidx + 1] = 22;
           targetData[tidx + 2] = 26;
-          targetData[tidx + 3] = 255;
         }
+        targetData[tidx + 3] = 255;
       }
     }
     state.lockedTargetImageData = targetImg;
@@ -1019,37 +1035,19 @@ function drawGroupingOverlay(ctx, shots) {
 function updateBallisticMetrics() {
   const n = state.shots.length;
   if (n === 0) {
-    statExtremeSpread.textContent = "-- px";
-    statMeanRadius.textContent = "-- px";
+    if (statExtremeSpread) statExtremeSpread.textContent = "-- px";
+    if (statMeanRadius) statMeanRadius.textContent = "-- px";
     return;
   }
-  if (n === 1) {
-    statExtremeSpread.textContent = "0.0 px";
-    statMeanRadius.textContent = "0.0 px";
+  if (n === 1 || !window.TargetAnalytics || typeof window.TargetAnalytics.computeRoundSummary !== "function") {
+    if (statExtremeSpread) statExtremeSpread.textContent = "0.0 px";
+    if (statMeanRadius) statMeanRadius.textContent = "0.0 px";
     return;
   }
 
-  let maxDist = 0;
-  let sumX = 0, sumY = 0;
-  for (let i = 0; i < n; i++) {
-    sumX += state.shots[i].x;
-    sumY += state.shots[i].y;
-    for (let j = i + 1; j < n; j++) {
-      const d = Math.hypot(state.shots[i].x - state.shots[j].x, state.shots[i].y - state.shots[j].y);
-      if (d > maxDist) maxDist = d;
-    }
-  }
-
-  const mpiX = sumX / n;
-  const mpiY = sumY / n;
-  let sumRadius = 0;
-  for (let i = 0; i < n; i++) {
-    sumRadius += Math.hypot(state.shots[i].x - mpiX, state.shots[i].y - mpiY);
-  }
-  const meanRadius = sumRadius / n;
-
-  statExtremeSpread.textContent = `${maxDist.toFixed(1)} px`;
-  statMeanRadius.textContent = `${meanRadius.toFixed(1)} px`;
+  const summary = window.TargetAnalytics.computeRoundSummary(state.shots);
+  if (statExtremeSpread) statExtremeSpread.textContent = `${summary.extremeSpread.toFixed(1)} px`;
+  if (statMeanRadius) statMeanRadius.textContent = `${summary.meanRadius.toFixed(1)} px`;
 }
 
 // ========================================================
@@ -1142,7 +1140,9 @@ function detectLaserImpulse(now) {
     state.laserWorkerBusy = true;
     try {
       const imgData = extractLaserRoiImageData(startX, startY, roiW, roiH, w, h);
-      const buf = imgData.data.buffer;
+      const reusedBuf = copyIntoRecycledBuffer(state.recycledLaserBuffer, imgData.data);
+      state.recycledLaserBuffer = null;
+      const buf = reusedBuf || imgData.data.buffer;
       laserWorker.postMessage({
         type: "detect",
         payload: {
@@ -1699,10 +1699,6 @@ async function startCamera(deviceId = null) {
     if (cameraLiveArea) cameraLiveArea.style.display = "flex";
 
     updateStatusBadge(true, "CAMERA ATIVA");
-    if (btnToggleCamera) {
-      btnToggleCamera.textContent = "Parar Camera";
-      btnToggleCamera.classList.add("recording");
-    }
 
     cameraCanvas.width = video.videoWidth || desiredRes.width;
     cameraCanvas.height = video.videoHeight || desiredRes.height;
@@ -1806,13 +1802,11 @@ function stopCamera() {
   state.renderLoopRunning = false;
   state.currentFps = 0;
   state.hwFrameRate = 0;
+  state.recycledArucoBuffer = null;
+  state.recycledLaserBuffer = null;
   if (badgeFps) badgeFps.textContent = "0 FPS";
   if (cameraFpsVal) cameraFpsVal.textContent = `0 FPS (Alvo: ${state.targetFps || 15} FPS)`;
   updateStatusBadge(false, "AGUARDANDO");
-  if (btnToggleCamera) {
-    btnToggleCamera.textContent = "Ligar Camera";
-    btnToggleCamera.classList.remove("recording");
-  }
 }
 
 function updateStatusBadge(active, text) {
@@ -1979,14 +1973,6 @@ btnAuthorizeCamera?.addEventListener("click", () => {
   startCamera(cameraSelect.value);
 });
 
-btnToggleCamera?.addEventListener("click", () => {
-  if (state.isStreaming) {
-    stopCamera();
-  } else {
-    startCamera(cameraSelect.value);
-  }
-});
-
 btnRecalibrate?.addEventListener("click", () => {
   unlockTarget();
 });
@@ -2005,18 +1991,8 @@ btnManualCalibrate?.addEventListener("click", () => {
   playHitBeep(1200, 80);
 });
 
-btnFlip?.addEventListener("click", () => {
-  state.isFlipped = !state.isFlipped;
-  btnFlip.classList.toggle("active", state.isFlipped);
-  if (chkFlip) chkFlip.checked = state.isFlipped;
-  if (state.isTargetLocked) {
-    unlockTarget();
-  }
-});
-
 chkFlip?.addEventListener("change", (e) => {
   state.isFlipped = Boolean(e.target.checked);
-  btnFlip?.classList.toggle("active", state.isFlipped);
   if (state.isTargetLocked) {
     unlockTarget();
   }
@@ -2027,10 +2003,6 @@ darkModeToggle?.addEventListener("change", (e) => {
   redrawTargetView();
   window.TargetAnalytics?.onThemeChange();
   saveSession();
-});
-
-btnBeepTest?.addEventListener("click", () => {
-  playHitBeep(1600, 100);
 });
 
 function redrawTargetView() {
@@ -2114,13 +2086,10 @@ sliderExposure?.addEventListener("input", (e) => {
   }
 });
 
-tabPip?.addEventListener("click", () => applyViewMode("pip"));
-tabTarget?.addEventListener("click", () => applyViewMode("target"));
-tabCamera?.addEventListener("click", () => applyViewMode("camera"));
-
 // Inicializacao sem ligar a camera automaticamente (Aguarda permissao explicita no Card da Aba 1)
 loadSession();
 window.TargetAnalytics?.initUI({
+  getSessionId: () => state.sessionId,
   onClearShots: () => {
     state.shots = [];
     syncSimpleShotUI(null);

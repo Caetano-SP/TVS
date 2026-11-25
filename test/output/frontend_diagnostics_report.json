@@ -1,45 +1,26 @@
 {
-  "generated_at": "2026-11-25T10:10:14",
+  "generated_at": "2026-11-25T11:37:34",
   "plan": "Regras/11_plano_diagnostico_e_melhoria_frontend.md",
   "sections": {
     "2_integridade_dom": {
-      "ids_no_dom": 81,
-      "ids_referenciados_js": 70,
-      "ids_orfaos": [
-        "btn-beep-test"
-      ],
-      "desktop_tab_card_forcado_block": [
-        ".tab-card",
-        ".ajustes-container.tab-card"
-      ],
-      "desktop_grid_template_columns": "1.05fr 1fr",
-      "modulos_ocultos_is_hidden_module": [
-        "<button> estatisticas (linha 33)",
-        "<span> target-recognition-info (linha 145)",
-        "<div> target-toolbar-row is-hidden-module (linha 148)",
-        "<div> round-kpi-grid is-hidden-module (linha 170)",
-        "<button> btn-start-round (linha 196)",
-        "<section> panel-stats (linha 212)",
-        "<button> estatisticas (linha 430)"
-      ],
-      "botoes_mortos_sr_only": [
-        "tab-camera",
-        "tab-target",
-        "tab-pip",
-        "btn-toggle-camera",
-        "btn-flip"
-      ],
+      "ids_no_dom": 76,
+      "ids_referenciados_js": 64,
+      "ids_orfaos": [],
       "diagnostics_panel_sr_only": true,
-      "camera_error_banner_presente": true
+      "camera_error_banner_presente": true,
+      "botoes_mortos_sr_only": [],
+      "desktop_tab_card_forcado_block": [],
+      "desktop_grid_template_columns": "390px 1fr",
+      "modulos_ocultos_is_hidden_module": []
     },
     "5_contrato_backend": {
       "fetch_api_sessions_no_frontend": {
         "app.js": 0,
-        "ballistics_echarts.js": 0
+        "ballistics_echarts.js": 1
       },
       "post_api_sessions": {
         "status": 202,
-        "latencia_ms": 6.1,
+        "latencia_ms": 13.88,
         "bytes": 611,
         "target": "VIRTU_A4",
         "shot_count": 4
@@ -89,13 +70,13 @@
     },
     "4_performance": {
       "warpTargetView_600x800": {
-        "projectPoint_chamadas": 480000,
-        "objetos_efemeros_estimados": 960000,
-        "mediana_ms": 187.77,
-        "min_ms": 184.57,
-        "max_ms": 253.58,
-        "referencia_inline_zero_gc_ms": 9.92,
-        "ganho_estimado_pct": 94.7,
+        "projectPoint_chamadas": 0,
+        "objetos_efemeros_estimados": 0,
+        "mediana_ms": 138.46,
+        "min_ms": 131.3,
+        "max_ms": 141.13,
+        "referencia_inline_zero_gc_ms": 10.65,
+        "ganho_estimado_pct": 92.3,
         "divergencia_bytes_inline_vs_atual": 0
       },
       "ciclo_de_vida_rodadas": {
@@ -105,8 +86,8 @@
           "roundNumber": 1
         },
         "afterArchive": {
-          "history": 0,
-          "previousRound": false,
+          "history": 1,
+          "previousRound": true,
           "roundNumber": 2,
           "currentShots": 0
         },
@@ -117,10 +98,10 @@
         }
       },
       "leituras_buffers_reciclados": {
-        "recycledArucoBuffer": 0,
-        "recycledLaserBuffer": 0
+        "recycledArucoBuffer": 1,
+        "recycledLaserBuffer": 1
       },
-      "updateBallisticMetrics_loops_for": 3
+      "updateBallisticMetrics_loops_for": 0
     },
     "1_regras_visuais": {
       "border_radius_acima_4px": [],

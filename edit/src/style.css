@@ -1006,7 +1006,7 @@ body {
   background-color: var(--bg-card);
   border-top: 1px solid var(--border-color);
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   z-index: 50;
 }
 
@@ -1058,23 +1058,53 @@ body {
 
   .main-layout {
     display: grid;
-    grid-template-columns: 1.05fr 1fr;
+    grid-template-columns: 390px 1fr;
     align-items: start;
     gap: 16px;
     padding: 16px;
   }
 
-  /* No Desktop exibe Câmera, Alvo, Estatísticas e Ajustes diretamente nas 2 colunas */
-  .tab-card,
-  .ajustes-container.tab-card,
-  #panel-camera:not(.active-tab) {
-    display: block;
-    position: static;
-    width: auto;
-    height: auto;
-    overflow: visible;
-    opacity: 1;
-    pointer-events: auto;
+  .left-column,
+  .middle-column {
+    display: contents;
+  }
+
+  /* No Desktop, respeita a aba selecionada no .site-header sem forçar todas as abas visíveis */
+  #panel-camera.active-tab,
+  #panel-target.active-tab,
+  #panel-settings.active-tab {
+    grid-column: 1 / -1;
+    width: 100%;
+    max-width: 780px;
+    justify-self: center;
+  }
+
+  #panel-stats.active-tab {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  #panel-stats.active-tab .charts-stack {
+    display: grid;
+    grid-template-columns: 390px 1fr;
+    gap: 12px;
+    align-items: start;
+  }
+
+  #panel-stats.active-tab .charts-duo-row {
+    grid-column: 1 / -1;
+  }
+
+  #panel-settings.active-tab .ajustes-card {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px 16px;
+    align-items: start;
+  }
+
+  #panel-settings.active-tab .ajustes-title,
+  #panel-settings.active-tab .ajustes-toggle-row {
+    grid-column: 1 / -1;
   }
 }
 
