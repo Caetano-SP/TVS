@@ -10,13 +10,20 @@ Servidor Local de Desenvolvimento e Produção TARGETS_VIRTU
 
 import atexit
 import email.utils
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows fallback
+    fcntl = None  # type: ignore[assignment]
 import gzip
 import hashlib
+import ipaddress
 import json
 import mimetypes
 import multiprocessing
 import os
 import queue
+import random
+import re
 try:
     import resource
 except ImportError:  # pragma: no cover - Windows fallback
@@ -39,7 +46,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, NamedTuple, Optional, Tuple
+from typing import Any, NamedTuple, Optional, Tuple, Union
 from urllib.parse import parse_qs, urlparse
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -57,6 +64,15 @@ MAX_STORED_SESSIONS = 10000
 SESSION_PRUNE_EVERY_N_COMMITS = 16
 DEFAULT_DB_SHARDS = 1
 SQLITE_MMAP_SIZE_BYTES = 268435456
+SQLITE_CONNECT_TIMEOUT_SECONDS = 10.0
+SQLITE_BUSY_TIMEOUT_MS = 10000
+SQLITE_READ_TIMEOUT_SECONDS = 5.0
+SQLITE_READ_BUSY_TIMEOUT_MS = 5000
+SQLITE_READY_WAIT_SECONDS = 12.0
+SQLITE_INIT_MAX_ATTEMPTS = 8
+SQLITE_INIT_RETRY_BASE_SECONDS = 0.02
+SQLITE_INIT_RETRY_MAX_SECONDS = 0.50
+SESSIONS_COALESCE_TTL_SECONDS = 0.05
 SOCKET_TIMEOUT_SECONDS = 12.0
 SOCKET_BACKLOG_SIZE = 4096
 DEFAULT_MIN_WORKERS = 64
@@ -69,52 +85,154 @@ KEEPALIVE_PRESSURE_RATIO = 0.75
 KEEPALIVE_HEADER_TIMEOUT = 5
 KEEPALIVE_MAX_REQUESTS = 100
 HEALTH_CACHE_TTL_SECONDS = 0.05
+USER_PRESENCE_TTL_SECONDS = 60.0
+MAX_ACTIVE_USERS_TRACKED = 512
+NOFILE_TARGET_LIMIT = 65536
+
+_DNS_NAME_RE = re.compile(
+    r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"
+)
 
 # Garante MIME types corretos para assets modernos e Web Workers
 mimetypes.add_type("application/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
 mimetypes.add_type("image/svg+xml", ".svg")
+mimetypes.add_type("audio/wav", ".wav")
+
+
+def _add_ipv4_candidate(addr: str, seen: set[str], out: list[str], *, allow_loopback: bool = False) -> None:
+    """Valida e adiciona um endereço IPv4 à lista preservando a ordem de descoberta."""
+    clean = addr.strip()
+    if not clean or clean in seen:
+        return
+    try:
+        parsed = ipaddress.IPv4Address(clean)
+    except ipaddress.AddressValueError:
+        return
+    if parsed.is_unspecified or parsed.is_multicast or parsed.is_link_local:
+        return
+    if parsed.is_loopback and not allow_loopback:
+        return
+    seen.add(clean)
+    out.append(clean)
+
+
+def _sanitize_dns_name(raw_name: Optional[str]) -> Optional[str]:
+    """Normaliza e valida um nome DNS para inclusão segura no SAN do certificado."""
+    if not raw_name:
+        return None
+    candidate = raw_name.strip().rstrip(".")
+    if not candidate or len(candidate) > 253:
+        return None
+    try:
+        ipaddress.ip_address(candidate)
+        return None
+    except ValueError:
+        pass
+    if not _DNS_NAME_RE.match(candidate):
+        return None
+    return candidate
+
+
+def obter_ips_locais() -> list[str]:
+    """
+    Enumera todos os IPs IPv4 ativos do computador (Wi-Fi, Ethernet, Hotspot offline).
+    Não depende de rota com internet externa e retorna ['127.0.0.1'] em último caso.
+    """
+    seen: set[str] = set()
+    ips: list[str] = []
+
+    for probe_target in (("8.8.8.8", 80), ("192.168.0.1", 80), ("10.255.255.255", 1)):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect(probe_target)
+                _add_ipv4_candidate(str(s.getsockname()[0]), seen, ips)
+        except OSError:
+            pass
+
+    for cmd in (["ip", "-4", "-o", "addr", "show"], ["hostname", "-I"]):
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=1.5, check=False)
+            if proc.returncode == 0 and proc.stdout:
+                if cmd[0] == "ip":
+                    for match in re.findall(r"\binet\s+(\d+\.\d+\.\d+\.\d+)(?:/\d+)?", proc.stdout):
+                        _add_ipv4_candidate(match, seen, ips)
+                else:
+                    for token in proc.stdout.split():
+                        _add_ipv4_candidate(token, seen, ips)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    try:
+        hostname = socket.gethostname()
+        for info in socket.getaddrinfo(hostname, None, socket.AF_INET):
+            if info and len(info) >= 5 and info[4]:
+                _add_ipv4_candidate(str(info[4][0]), seen, ips)
+    except OSError:
+        pass
+
+    return ips if ips else ["127.0.0.1"]
 
 
 def obter_ip_local() -> str:
-    """Detecta o IP do computador na rede local (Wi-Fi/Ethernet)."""
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(("8.8.8.8", 80))
-            return str(s.getsockname()[0])
-    except Exception:
-        return "127.0.0.1"
+    """Detecta o IP principal do computador na rede local (Wi-Fi/Ethernet/Hotspot)."""
+    return obter_ips_locais()[0]
 
 
-def gerar_certificado_autoassinado(ip_local: Optional[str] = None) -> Tuple[Path, Path]:
+def gerar_certificado_autoassinado(
+    ip_local: Optional[str] = None,
+    ips_locais: Optional[list[str]] = None,
+) -> Tuple[Path, Path]:
     """
-    Gera par cert.pem e key.pem com SAN (IP atual, 127.0.0.1 e localhost).
-    Regenera automaticamente caso o IP local tenha mudado.
+    Gera par cert.pem e key.pem com SAN multi-IP (todos os IPs locais, 127.0.0.1)
+    e DNS (localhost e hostname da máquina). Regenera quando a lista de SANs muda.
     """
     CERT_DIR.mkdir(parents=True, exist_ok=True)
     cert_path = CERT_DIR / "cert.pem"
     key_path = CERT_DIR / "key.pem"
     ip_track_path = CERT_DIR / "ip.txt"
 
-    ip_local = ip_local or obter_ip_local()
-    saved_ip = ip_track_path.read_text(encoding="utf-8").strip() if ip_track_path.exists() else None
+    seen_ips: set[str] = set()
+    san_ips: list[str] = []
+    if ip_local:
+        _add_ipv4_candidate(ip_local, seen_ips, san_ips, allow_loopback=True)
 
-    if cert_path.exists() and key_path.exists() and saved_ip == ip_local:
+    detected_ips = list(ips_locais) if ips_locais is not None else obter_ips_locais()
+    for candidate_ip in detected_ips:
+        _add_ipv4_candidate(candidate_ip, seen_ips, san_ips, allow_loopback=True)
+    _add_ipv4_candidate("127.0.0.1", seen_ips, san_ips, allow_loopback=True)
+
+    primary_cn = ip_local.strip() if ip_local and ip_local.strip() else san_ips[0]
+
+    dns_names: list[str] = ["localhost"]
+    seen_dns: set[str] = {"localhost"}
+    for raw_host in (socket.gethostname(), socket.getfqdn()):
+        clean_dns = _sanitize_dns_name(raw_host)
+        if clean_dns and clean_dns.lower() not in seen_dns:
+            seen_dns.add(clean_dns.lower())
+            dns_names.append(clean_dns)
+
+    san_entries = [f"IP:{ip}" for ip in san_ips] + [f"DNS:{name}" for name in dns_names]
+    san_line = ",".join(san_entries)
+    san_signature = "|".join(sorted(san_entries))
+    saved_sig = ip_track_path.read_text(encoding="utf-8").strip() if ip_track_path.exists() else None
+
+    if cert_path.exists() and key_path.exists() and saved_sig == san_signature:
         return cert_path, key_path
 
-    print(f"[*] Gerando certificado SSL autoassinado com SAN para {ip_local}...")
+    print(f"[*] Gerando certificado SSL autoassinado com SAN ({san_line})...")
     ext_cfg = (
         "[req]\n"
         "distinguished_name = dn\n"
         "x509_extensions = v3_req\n"
         "prompt = no\n"
         "[dn]\n"
-        f"CN = {ip_local}\n"
+        f"CN = {primary_cn}\n"
         "[v3_req]\n"
         "basicConstraints = CA:FALSE\n"
         "keyUsage = digitalSignature, keyEncipherment\n"
         "extendedKeyUsage = serverAuth\n"
-        f"subjectAltName = IP:{ip_local},IP:127.0.0.1,DNS:localhost\n"
+        f"subjectAltName = {san_line}\n"
     )
 
     with tempfile.NamedTemporaryFile("w", suffix=".cnf", delete=False, encoding="utf-8") as tmp:
@@ -132,7 +250,7 @@ def gerar_certificado_autoassinado(ip_local: Optional[str] = None) -> Tuple[Path
             "-extensions", "v3_req",
         ]
         subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        ip_track_path.write_text(ip_local, encoding="utf-8")
+        ip_track_path.write_text(san_signature, encoding="utf-8")
         print(f"[+] Certificado SAN gerado em: {CERT_DIR}")
     finally:
         if os.path.exists(tmp_cfg_path):
@@ -691,16 +809,11 @@ class SessionStore:
         else:
             self.cache_backend = CacheBackend(enable_redis=False)
 
+        self.shard_paths = self.resolve_shard_paths(self.db_path, self.num_shards)
         if self.num_shards == 1:
-            self.shard_paths = [self.db_path]
             per_shard_maxsize = maxsize
             self._per_shard_max_stored = max_stored_sessions
         else:
-            suffix = self.db_path.suffix or ".db"
-            self.shard_paths = [
-                self.db_path.parent / f"{self.db_path.stem}_shard_{idx}{suffix}"
-                for idx in range(self.num_shards)
-            ]
             per_shard_maxsize = max(1, (maxsize + self.num_shards - 1) // self.num_shards)
             if max_stored_sessions is not None and max_stored_sessions > 0:
                 self._per_shard_max_stored = max(1, (max_stored_sessions + self.num_shards - 1) // self.num_shards)
@@ -716,9 +829,22 @@ class SessionStore:
         self._close_lock = threading.Lock()
         self._close_callbacks: list[Any] = []
         self._read_cache_lock = threading.Lock()
-        self._read_cache: dict[Tuple[int, Optional[str]], list[dict[str, Any]]] = {}
+        self._read_cache: dict[Tuple[int, Optional[str], Optional[str]], Tuple[float, int, list[dict[str, Any]]]] = {}
         self._read_cache_version: Optional[int] = None
-        self._json_cache: dict[Tuple[int, Optional[str]], bytes] = {}
+        self._json_cache: dict[
+            Tuple[int, Optional[str], Optional[str]],
+            Tuple[float, int, bytes, Optional[bytes], str, str],
+        ] = {}
+        self._single_flight_map_lock = threading.Lock()
+        self._single_flight_locks: dict[Tuple[int, Optional[str], Optional[str]], threading.RLock] = {}
+        self._users_lock = threading.Lock()
+        self._active_users: dict[str, dict[str, Any]] = {}
+        self._users_presence_path = self.db_path.parent / f"{self.db_path.stem}_active_users.json"
+        self._users_presence_lock_path = self.db_path.parent / f"{self.db_path.stem}_active_users.lock"
+        self._users_ttl_seconds = USER_PRESENCE_TTL_SECONDS
+        self._read_local = threading.local()
+        self._read_conns_lock = threading.Lock()
+        self._read_conns: list[sqlite3.Connection] = []
 
         self._workers: list[threading.Thread] = []
         ready_events = [threading.Event() for _ in range(self.num_shards)]
@@ -740,47 +866,207 @@ class SessionStore:
 
         self._worker = self._workers[0]
         for idx, ev in enumerate(ready_events):
-            ev.wait(timeout=3.0)
+            ready = ev.wait(timeout=SQLITE_READY_WAIT_SECONDS)
             if init_errors[idx] is not None:
+                self.close(timeout=1.0)
                 raise RuntimeError(f"Falha ao inicializar SQLite em {self.shard_paths[idx]}") from init_errors[idx]
+            if not ready:
+                self.close(timeout=1.0)
+                raise RuntimeError(f"Timeout ao inicializar SQLite em {self.shard_paths[idx]}")
+
+    @staticmethod
+    def resolve_shard_paths(
+        db_path: Union[Path, str] = SESSIONS_DB_PATH,
+        num_shards: Optional[int] = None,
+    ) -> list[Path]:
+        """Resolve os caminhos dos shards SQLite a partir do caminho base e da contagem de shards."""
+        resolved_db = Path(db_path)
+        resolved_shards = _resolve_num_shards(num_shards)
+        if resolved_shards == 1:
+            return [resolved_db]
+        suffix = resolved_db.suffix or ".db"
+        return [
+            resolved_db.parent / f"{resolved_db.stem}_shard_{idx}{suffix}"
+            for idx in range(resolved_shards)
+        ]
+
+    @staticmethod
+    def _is_sqlite_lock_error(exc: BaseException) -> bool:
+        if not isinstance(exc, sqlite3.OperationalError):
+            return False
+        msg = str(exc).lower()
+        return "locked" in msg or "busy" in msg
+
+    @staticmethod
+    def _sqlite_retry_delay(attempt: int) -> float:
+        backoff = min(
+            SQLITE_INIT_RETRY_MAX_SECONDS,
+            SQLITE_INIT_RETRY_BASE_SECONDS * (2 ** attempt),
+        )
+        return backoff + random.uniform(0.0, 0.03)
+
+    @classmethod
+    def _connect_with_retry(cls, shard_db_path: Path) -> sqlite3.Connection:
+        last_exc: Optional[sqlite3.OperationalError] = None
+        for attempt in range(SQLITE_INIT_MAX_ATTEMPTS):
+            try:
+                return sqlite3.connect(str(shard_db_path), timeout=SQLITE_CONNECT_TIMEOUT_SECONDS)
+            except sqlite3.OperationalError as exc:
+                if not cls._is_sqlite_lock_error(exc) or attempt + 1 >= SQLITE_INIT_MAX_ATTEMPTS:
+                    raise
+                last_exc = exc
+                time.sleep(cls._sqlite_retry_delay(attempt))
+        assert last_exc is not None
+        raise last_exc
 
     @staticmethod
     def _configure_connection(conn: sqlite3.Connection) -> None:
-        conn.execute("PRAGMA busy_timeout=3000;")
-        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute(f"PRAGMA busy_timeout={SQLITE_BUSY_TIMEOUT_MS};")
+        mode_row = conn.execute("PRAGMA journal_mode;").fetchone()
+        if not mode_row or str(mode_row[0]).lower() != "wal":
+            conn.execute("PRAGMA journal_mode=WAL;")
         conn.execute("PRAGMA synchronous=NORMAL;")
         conn.execute("PRAGMA wal_autocheckpoint=1000;")
         conn.execute("PRAGMA journal_size_limit=67108864;")
         conn.execute(f"PRAGMA mmap_size={SQLITE_MMAP_SIZE_BYTES};")
         conn.execute("PRAGMA temp_store=MEMORY;")
 
-    def _ensure_schema(self, conn: sqlite3.Connection) -> None:
-        self._configure_connection(conn)
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS sessions (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                session_id TEXT NOT NULL,
-                target TEXT,
-                shot_count INTEGER NOT NULL DEFAULT 0,
-                created_at TEXT NOT NULL,
-                payload_json TEXT NOT NULL
-            );
-            """
-        )
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_id_desc ON sessions(id DESC);")
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_target_id_desc ON sessions(target, id DESC);")
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_session_id ON sessions(session_id);")
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_created_at ON sessions(created_at DESC);")
-        conn.commit()
+    @staticmethod
+    def _schema_already_initialized(conn: sqlite3.Connection) -> bool:
+        has_table = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='sessions';"
+        ).fetchone()
+        if has_table is None:
+            return False
+        existing_cols = {
+            row[1]
+            for row in conn.execute("PRAGMA table_info(sessions);").fetchall()
+        }
+        if not {"user_id", "user_name"}.issubset(existing_cols):
+            return False
+        existing_indexes = {
+            row[0]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='sessions';"
+            ).fetchall()
+        }
+        required_indexes = {
+            "idx_sessions_id_desc",
+            "idx_sessions_target_id_desc",
+            "idx_sessions_user_id_desc",
+            "idx_sessions_session_id",
+            "idx_sessions_created_at",
+        }
+        return required_indexes.issubset(existing_indexes)
 
-    def select_shard_index(self, session_id: str, target: Optional[str] = None) -> int:
-        """Seleciona o shard determinístico por hash de alvo/sessão em O(1)."""
+    @classmethod
+    def _ensure_schema_on_connection(cls, conn: sqlite3.Connection) -> None:
+        last_exc: Optional[sqlite3.OperationalError] = None
+        for attempt in range(SQLITE_INIT_MAX_ATTEMPTS):
+            try:
+                cls._configure_connection(conn)
+                if cls._schema_already_initialized(conn):
+                    return
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS sessions (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        session_id TEXT NOT NULL,
+                        target TEXT,
+                        user_id TEXT,
+                        user_name TEXT,
+                        shot_count INTEGER NOT NULL DEFAULT 0,
+                        created_at TEXT NOT NULL,
+                        payload_json TEXT NOT NULL
+                    );
+                    """
+                )
+                existing_cols = {
+                    row[1]
+                    for row in conn.execute("PRAGMA table_info(sessions);").fetchall()
+                }
+                if "user_id" not in existing_cols:
+                    conn.execute("ALTER TABLE sessions ADD COLUMN user_id TEXT;")
+                if "user_name" not in existing_cols:
+                    conn.execute("ALTER TABLE sessions ADD COLUMN user_name TEXT;")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_id_desc ON sessions(id DESC);")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_target_id_desc ON sessions(target, id DESC);")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_user_id_desc ON sessions(user_id, id DESC);")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_session_id ON sessions(session_id);")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_created_at ON sessions(created_at DESC);")
+                conn.commit()
+                return
+            except sqlite3.OperationalError as exc:
+                if not cls._is_sqlite_lock_error(exc) or attempt + 1 >= SQLITE_INIT_MAX_ATTEMPTS:
+                    raise
+                last_exc = exc
+                try:
+                    if conn.in_transaction:
+                        conn.rollback()
+                except sqlite3.Error:
+                    pass
+                time.sleep(cls._sqlite_retry_delay(attempt))
+        if last_exc is not None:
+            raise last_exc
+
+    def _ensure_schema(self, conn: sqlite3.Connection) -> None:
+        self._ensure_schema_on_connection(conn)
+
+    @classmethod
+    def initialize_shards(
+        cls,
+        db_path: Union[Path, str] = SESSIONS_DB_PATH,
+        num_shards: Optional[int] = None,
+    ) -> list[Path]:
+        """Pré-inicializa os shards SQLite (WAL, tabela e índices) antes do spawn de múltiplos processos."""
+        shard_paths = cls.resolve_shard_paths(db_path, num_shards)
+        for shard_path in shard_paths:
+            shard_path.parent.mkdir(parents=True, exist_ok=True)
+            conn = cls._connect_with_retry(shard_path)
+            try:
+                cls._ensure_schema_on_connection(conn)
+            finally:
+                conn.close()
+        return shard_paths
+
+    def select_shard_index(
+        self,
+        session_id: str,
+        target: Optional[str] = None,
+        user_id: Optional[str] = None,
+    ) -> int:
+        """Seleciona o shard determinístico por hash de alvo/usuário/sessão em O(1)."""
         if self.num_shards <= 1:
             return 0
-        key = f"{target or ''}:{session_id}".encode("utf-8")
-        digest = hashlib.blake2b(key, digest_size=4).digest()
+        key_str = f"{target or ''}:{user_id}:{session_id}" if user_id else f"{target or ''}:{session_id}"
+        digest = hashlib.blake2b(key_str.encode("utf-8"), digest_size=4).digest()
         return int.from_bytes(digest, "big") % self.num_shards
+
+    @staticmethod
+    def _clean_text_field(val: Any, max_len: int) -> Optional[str]:
+        if val is None or isinstance(val, bool):
+            return None
+        clean = str(val).strip()
+        if not clean:
+            return None
+        return clean[:max_len]
+
+    @classmethod
+    def _extract_user_fields(cls, payload: dict[str, Any]) -> Tuple[Optional[str], Optional[str]]:
+        raw_uid = (
+            payload.get("user_id")
+            or payload.get("userId")
+            or payload.get("shooter_id")
+            or payload.get("shooterId")
+        )
+        raw_uname = (
+            payload.get("user_name")
+            or payload.get("userName")
+            or payload.get("shooter_name")
+            or payload.get("shooterName")
+            or payload.get("user")
+        )
+        return cls._clean_text_field(raw_uid, 64), cls._clean_text_field(raw_uname, 80)
 
     def queue_depth(self) -> int:
         return sum(q.qsize() for q in self._shard_queues)
@@ -814,7 +1100,7 @@ class SessionStore:
         conn: Optional[sqlite3.Connection] = None
         try:
             shard_db_path.parent.mkdir(parents=True, exist_ok=True)
-            conn = sqlite3.connect(str(shard_db_path), timeout=3.0)
+            conn = self._connect_with_retry(shard_db_path)
             self._ensure_schema(conn)
         except BaseException as exc:
             init_errors[shard_idx] = exc
@@ -825,8 +1111,8 @@ class SessionStore:
 
         ready_event.set()
         insert_sql = (
-            "INSERT INTO sessions (session_id, target, shot_count, created_at, payload_json) "
-            "VALUES (?, ?, ?, ?, ?)"
+            "INSERT INTO sessions (session_id, target, user_id, user_name, shot_count, created_at, payload_json) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)"
         )
         commits_since_prune = 0
         writes_since_prune = 0
@@ -840,9 +1126,10 @@ class SessionStore:
                         try:
                             self._prune_old_sessions(conn)
                             conn.commit()
-                            with self._read_cache_lock:
-                                self._read_cache.clear()
-                                self._json_cache.clear()
+                            if self.cache_backend.is_l2_active():
+                                with self._read_cache_lock:
+                                    self._read_cache.clear()
+                                    self._json_cache.clear()
                             self.cache_backend.incr_version(_SESSIONS_VERSION_KEY)
                         except Exception as exc:
                             sys.stderr.write(f"[session-store] Erro ao podar sessões no encerramento: {exc}\n")
@@ -874,9 +1161,10 @@ class SessionStore:
                         commits_since_prune = 0
                         writes_since_prune = 0
                     conn.commit()
-                    with self._read_cache_lock:
-                        self._read_cache.clear()
-                        self._json_cache.clear()
+                    if self.cache_backend.is_l2_active():
+                        with self._read_cache_lock:
+                            self._read_cache.clear()
+                            self._json_cache.clear()
                     self.cache_backend.incr_version(_SESSIONS_VERSION_KEY)
                 except Exception as exc:
                     sys.stderr.write(f"[session-store] Erro ao gravar lote no SQLite: {exc}\n")
@@ -900,7 +1188,8 @@ class SessionStore:
         raw_id = payload.get("session_id") or payload.get("sessionId") or payload.get("id")
         session_id = str(raw_id) if raw_id else uuid.uuid4().hex
         target = payload.get("target") or payload.get("target_id") or payload.get("profile")
-        target_str = str(target) if target is not None else None
+        target_str = self._clean_text_field(target, 64)
+        user_id_str, user_name_str = self._extract_user_fields(payload)
 
         shots = payload.get("shots")
         if isinstance(shots, list):
@@ -918,75 +1207,167 @@ class SessionStore:
             or datetime.now(timezone.utc).isoformat()
         )
         payload_json = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
-        record = (session_id, target_str, shot_count, created_at, payload_json)
-        shard_idx = self.select_shard_index(session_id, target_str)
+        record = (session_id, target_str, user_id_str, user_name_str, shot_count, created_at, payload_json)
+        shard_idx = self.select_shard_index(session_id, target_str, user_id_str)
         self._shard_queues[shard_idx].put_nowait(record)
+        if user_id_str is not None or user_name_str is not None:
+            self._update_active_user_memory(payload, client_ip=None)
         return session_id
 
-    @staticmethod
+    def _get_read_connection(self, shard_path: Path) -> Optional[sqlite3.Connection]:
+        """Retorna conexão SQLite read-only persistente em thread-local para o shard informado."""
+        with self._close_lock:
+            if self._closed:
+                return None
+
+        conns_map: Optional[dict[Path, sqlite3.Connection]] = getattr(self._read_local, "conns", None)
+        if conns_map is None:
+            conns_map = {}
+            self._read_local.conns = conns_map
+
+        conn = conns_map.get(shard_path)
+        if conn is not None:
+            return conn
+
+        if not shard_path.exists():
+            return None
+
+        ro_uri = f"{shard_path.resolve().as_uri()}?mode=ro"
+        conn: Optional[sqlite3.Connection] = None
+        try:
+            conn = sqlite3.connect(
+                ro_uri,
+                uri=True,
+                timeout=SQLITE_READ_TIMEOUT_SECONDS,
+                check_same_thread=False,
+            )
+            conn.execute("PRAGMA query_only=ON;")
+            conn.execute(f"PRAGMA busy_timeout={SQLITE_READ_BUSY_TIMEOUT_MS};")
+            conn.execute(f"PRAGMA mmap_size={SQLITE_MMAP_SIZE_BYTES};")
+            conn.execute("PRAGMA temp_store=MEMORY;")
+        except sqlite3.Error:
+            try:
+                if conn is not None:
+                    conn.close()
+            except Exception:
+                pass
+            return None
+
+        with self._read_conns_lock:
+            if self._closed:
+                conn.close()
+                return None
+            self._read_conns.append(conn)
+        conns_map[shard_path] = conn
+        return conn
+
+    def _discard_read_connection(self, shard_path: Path, conn: sqlite3.Connection) -> None:
+        conns_map: Optional[dict[Path, sqlite3.Connection]] = getattr(self._read_local, "conns", None)
+        if conns_map is not None and conns_map.get(shard_path) is conn:
+            conns_map.pop(shard_path, None)
+        with self._read_conns_lock:
+            try:
+                self._read_conns.remove(conn)
+            except ValueError:
+                pass
+        try:
+            conn.close()
+        except sqlite3.Error:
+            pass
+
+    def _close_read_connections(self) -> None:
+        with self._read_conns_lock:
+            conns = list(self._read_conns)
+            self._read_conns.clear()
+        for conn in conns:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+
     def _query_shard_rows(
+        self,
         shard_path: Path,
         clamped_limit: int,
         target: Optional[str],
         multi_shard: bool,
-    ) -> list[Tuple[int, str, Optional[str], int, str, str]]:
+        user: Optional[str] = None,
+    ) -> list[Tuple[int, str, Optional[str], Optional[str], Optional[str], int, str, str]]:
         if not shard_path.exists():
             return []
-        conn = sqlite3.connect(str(shard_path), timeout=3.0)
+        conn = self._get_read_connection(shard_path)
+        if conn is None:
+            return []
         try:
-            conn.execute("PRAGMA busy_timeout=3000;")
-            conn.execute(f"PRAGMA mmap_size={SQLITE_MMAP_SIZE_BYTES};")
-            conn.execute("PRAGMA temp_store=MEMORY;")
+            cols = "id, session_id, target, user_id, user_name, shot_count, created_at, payload_json"
+            if target is not None and user is not None:
+                return conn.execute(
+                    f"SELECT {cols} FROM sessions "
+                    "WHERE target = ? AND (user_id = ? OR user_name = ?) ORDER BY id DESC LIMIT ?",
+                    (target, user, user, clamped_limit),
+                ).fetchall()
+            if user is not None:
+                return conn.execute(
+                    f"SELECT {cols} FROM sessions "
+                    "WHERE (user_id = ? OR user_name = ?) ORDER BY id DESC LIMIT ?",
+                    (user, user, clamped_limit),
+                ).fetchall()
             if target is not None:
                 return conn.execute(
-                    "SELECT id, session_id, target, shot_count, created_at, payload_json "
-                    "FROM sessions WHERE target = ? ORDER BY id DESC LIMIT ?",
+                    f"SELECT {cols} FROM sessions WHERE target = ? ORDER BY id DESC LIMIT ?",
                     (target, clamped_limit),
                 ).fetchall()
             if multi_shard:
                 return conn.execute(
-                    "SELECT id, session_id, target, shot_count, created_at, payload_json "
-                    "FROM sessions ORDER BY created_at DESC, id DESC LIMIT ?",
+                    f"SELECT {cols} FROM sessions ORDER BY created_at DESC, id DESC LIMIT ?",
                     (clamped_limit,),
                 ).fetchall()
             return conn.execute(
-                "SELECT id, session_id, target, shot_count, created_at, payload_json "
-                "FROM sessions ORDER BY id DESC LIMIT ?",
+                f"SELECT {cols} FROM sessions ORDER BY id DESC LIMIT ?",
                 (clamped_limit,),
             ).fetchall()
-        except sqlite3.OperationalError:
-            return []
-        finally:
-            conn.close()
-
-    def list_sessions(self, limit: int = 50, target: Optional[str] = None) -> list[dict[str, Any]]:
-        """Retorna as últimas sessões persistidas nos shards SQLite ordenadas da mais recente para a mais antiga."""
-        clamped_limit = max(1, min(int(limit), 500))
-        if not self._any_shard_exists():
+        except sqlite3.Error:
+            self._discard_read_connection(shard_path, conn)
             return []
 
-        version = self.cache_backend.get_version(_SESSIONS_VERSION_KEY)
-        cache_key = (clamped_limit, target)
-        with self._read_cache_lock:
-            if self._read_cache_version != version:
-                self._read_cache.clear()
-                self._json_cache.clear()
-                self._read_cache_version = version
-            cached = self._read_cache.get(cache_key)
-            if cached is not None:
-                return list(cached)
+    def _get_single_flight_lock(self, cache_key: Tuple[int, Optional[str], Optional[str]]) -> threading.RLock:
+        with self._single_flight_map_lock:
+            lock = self._single_flight_locks.get(cache_key)
+            if lock is None:
+                lock = threading.RLock()
+                self._single_flight_locks[cache_key] = lock
+            return lock
 
+    @staticmethod
+    def _is_coalesce_entry_valid(
+        expires_at: float,
+        entry_version: int,
+        current_version: int,
+        l2_active: bool,
+    ) -> bool:
+        if time.monotonic() >= expires_at:
+            return False
+        if l2_active and entry_version != current_version:
+            return False
+        return True
+
+    def _query_all_shards(
+        self,
+        clamped_limit: int,
+        target: Optional[str],
+        user: Optional[str] = None,
+    ) -> list[dict[str, Any]]:
         multi_shard = self.num_shards > 1
-        all_rows: list[Tuple[int, str, Optional[str], int, str, str]] = []
+        all_rows: list[Tuple[int, str, Optional[str], Optional[str], Optional[str], int, str, str]] = []
         for shard_path in self.shard_paths:
-            all_rows.extend(self._query_shard_rows(shard_path, clamped_limit, target, multi_shard))
+            all_rows.extend(self._query_shard_rows(shard_path, clamped_limit, target, multi_shard, user=user))
 
         if multi_shard and len(all_rows) > 1:
-            all_rows.sort(key=lambda r: (r[4], r[0]), reverse=True)
+            all_rows.sort(key=lambda r: (r[6], r[0]), reverse=True)
             all_rows = all_rows[:clamped_limit]
 
         result: list[dict[str, Any]] = []
-        for row_id, session_id, row_target, shot_count, created_at, payload_json in all_rows:
+        for row_id, session_id, row_target, row_user_id, row_user_name, shot_count, created_at, payload_json in all_rows:
             try:
                 parsed_payload = json.loads(payload_json)
             except json.JSONDecodeError:
@@ -996,32 +1377,91 @@ class SessionStore:
                     "id": row_id,
                     "session_id": session_id,
                     "target": row_target,
+                    "user_id": row_user_id,
+                    "user_name": row_user_name,
                     "shot_count": shot_count,
                     "created_at": created_at,
                     "payload": parsed_payload,
                 }
             )
+        return result
+
+    def list_sessions(
+        self,
+        limit: int = 50,
+        target: Optional[str] = None,
+        user: Optional[str] = None,
+    ) -> list[dict[str, Any]]:
+        """Retorna as últimas sessões persistidas nos shards SQLite ordenadas da mais recente para a mais antiga."""
+        clamped_limit = max(1, min(int(limit), 500))
+        if not self._any_shard_exists():
+            return []
+
+        cache_key = (clamped_limit, target, user)
+        l2_active = self.cache_backend.is_l2_active()
+        version = self.cache_backend.get_version(_SESSIONS_VERSION_KEY)
         with self._read_cache_lock:
-            if self._read_cache_version == version:
-                self._read_cache[cache_key] = result
-        return list(result)
+            entry = self._read_cache.get(cache_key)
+            if entry is not None:
+                expires_at, entry_version, cached_rows = entry
+                if self._is_coalesce_entry_valid(expires_at, entry_version, version, l2_active):
+                    return list(cached_rows)
+
+        sf_lock = self._get_single_flight_lock(cache_key)
+        with sf_lock:
+            l2_active = self.cache_backend.is_l2_active()
+            version = self.cache_backend.get_version(_SESSIONS_VERSION_KEY)
+            with self._read_cache_lock:
+                entry = self._read_cache.get(cache_key)
+                if entry is not None:
+                    expires_at, entry_version, cached_rows = entry
+                    if self._is_coalesce_entry_valid(expires_at, entry_version, version, l2_active):
+                        return list(cached_rows)
+
+            result = self._query_all_shards(clamped_limit, target, user=user)
+            expires_at = time.monotonic() + SESSIONS_COALESCE_TTL_SECONDS
+            with self._read_cache_lock:
+                if len(self._read_cache) > 256:
+                    self._read_cache.clear()
+                self._read_cache[cache_key] = (expires_at, version, result)
+                self._read_cache_version = version
+            return list(result)
 
     @staticmethod
-    def _sessions_cache_prefix(version: int, clamped_limit: int, target: Optional[str]) -> str:
-        if target is None:
-            return f"sessions:v{version}:limit:{clamped_limit}"
-        target_hash = hashlib.blake2b(target.encode("utf-8"), digest_size=6).hexdigest()
-        return f"sessions:v{version}:limit:{clamped_limit}:t:{target_hash}"
+    def _sessions_cache_prefix(
+        version: int,
+        clamped_limit: int,
+        target: Optional[str],
+        user: Optional[str] = None,
+    ) -> str:
+        parts = [f"sessions:v{version}:limit:{clamped_limit}"]
+        if target is not None:
+            target_hash = hashlib.blake2b(target.encode("utf-8"), digest_size=6).hexdigest()
+            parts.append(f"t:{target_hash}")
+        if user is not None:
+            user_hash = hashlib.blake2b(user.encode("utf-8"), digest_size=6).hexdigest()
+            parts.append(f"u:{user_hash}")
+        return ":".join(parts)
 
     def get_sessions_meta(
         self,
         limit: int = 50,
         target: Optional[str] = None,
+        user: Optional[str] = None,
     ) -> Optional[Tuple[str, str, bool, int]]:
-        """Retorna (etag_plain, etag_gzip, has_gzip, version) do cache L1/L2 para validação condicional O(1)."""
+        """Retorna (etag_plain, etag_gzip, has_gzip, version) do cache coalescido ou L1/L2 para validação O(1)."""
         clamped_limit = max(1, min(int(limit), 500))
+        l2_active = self.cache_backend.is_l2_active()
         version = self.cache_backend.get_version(_SESSIONS_VERSION_KEY)
-        prefix = self._sessions_cache_prefix(version, clamped_limit, target)
+        cache_key = (clamped_limit, target, user)
+        with self._read_cache_lock:
+            entry = self._json_cache.get(cache_key)
+            if entry is not None:
+                expires_at, entry_version, _, gzip_b, etag_p, etag_g = entry
+                if self._is_coalesce_entry_valid(expires_at, entry_version, version, l2_active):
+                    return etag_p, etag_g, (gzip_b is not None), entry_version
+
+        prefix = self._sessions_cache_prefix(version, clamped_limit, target, user=user)
         raw_meta = self.cache_backend.get(f"{prefix}:meta")
         if not raw_meta:
             return None
@@ -1033,70 +1473,415 @@ class SessionStore:
         except Exception:
             return None
 
-    def get_sessions_cached(
+    def _lookup_cached_sessions_response(
         self,
-        limit: int = 50,
-        accept_gzip: bool = False,
-        target: Optional[str] = None,
-    ) -> Tuple[bytes, str, bool, int]:
-        """Retorna (payload_bytes, etag, is_gzip, version) via CacheBackend L1/L2 invalidado por sessions:version."""
-        clamped_limit = max(1, min(int(limit), 500))
+        cache_key: Tuple[int, Optional[str], Optional[str]],
+        clamped_limit: int,
+        target: Optional[str],
+        accept_gzip: bool,
+        user: Optional[str] = None,
+    ) -> Optional[Tuple[bytes, str, bool, int]]:
+        l2_active = self.cache_backend.is_l2_active()
         version = self.cache_backend.get_version(_SESSIONS_VERSION_KEY)
-        prefix = self._sessions_cache_prefix(version, clamped_limit, target)
-        meta_key = f"{prefix}:meta"
-        plain_key = f"{prefix}:json"
-        gzip_key = f"{prefix}:gzip"
+        with self._read_cache_lock:
+            entry = self._json_cache.get(cache_key)
+            if entry is not None:
+                expires_at, entry_version, plain_b, gzip_b, etag_p, etag_g = entry
+                if self._is_coalesce_entry_valid(expires_at, entry_version, version, l2_active):
+                    if accept_gzip and gzip_b is not None:
+                        return gzip_b, etag_g, True, entry_version
+                    return plain_b, etag_p, False, entry_version
 
-        raw_meta = self.cache_backend.get(meta_key)
+        prefix = self._sessions_cache_prefix(version, clamped_limit, target, user=user)
+        raw_meta = self.cache_backend.get(f"{prefix}:meta")
         if raw_meta:
             try:
                 etag_plain, etag_gzip, has_gz_flag = raw_meta.decode("ascii").split("|")
                 has_gzip = has_gz_flag == "1"
                 if accept_gzip and has_gzip:
-                    cached_gz = self.cache_backend.get(gzip_key)
+                    cached_gz = self.cache_backend.get(f"{prefix}:gzip")
                     if cached_gz is not None:
                         return cached_gz, etag_gzip, True, version
                 else:
-                    cached_plain = self.cache_backend.get(plain_key)
+                    cached_plain = self.cache_backend.get(f"{prefix}:json")
                     if cached_plain is not None:
                         return cached_plain, etag_plain, False, version
             except Exception:
                 pass
+        return None
 
-        if not self._any_shard_exists():
-            plain_bytes = b'{"sessions":[],"count":0}'
-        else:
-            sessions = self.list_sessions(limit=clamped_limit, target=target)
-            plain_bytes = json.dumps(
-                {"sessions": sessions, "count": len(sessions)},
-                separators=(",", ":"),
-                ensure_ascii=False,
-            ).encode("utf-8")
+    def get_sessions_cached(
+        self,
+        limit: int = 50,
+        accept_gzip: bool = False,
+        target: Optional[str] = None,
+        user: Optional[str] = None,
+    ) -> Tuple[bytes, str, bool, int]:
+        """Retorna (payload_bytes, etag, is_gzip, version) com coalescência de 50ms e single-flight lock."""
+        clamped_limit = max(1, min(int(limit), 500))
+        cache_key = (clamped_limit, target, user)
 
-        gzip_bytes = gzip.compress(plain_bytes, compresslevel=6) if len(plain_bytes) > 256 else None
-        digest = hashlib.blake2b(plain_bytes, digest_size=8).hexdigest()
-        etag_plain = f'"sess-v{version}-l{clamped_limit}-{digest}-0"'
-        etag_gzip = f'"sess-v{version}-l{clamped_limit}-{digest}-1"' if gzip_bytes is not None else etag_plain
+        hit = self._lookup_cached_sessions_response(cache_key, clamped_limit, target, accept_gzip, user=user)
+        if hit is not None:
+            return hit
 
-        self.cache_backend.set(plain_key, plain_bytes, ttl=_SESSIONS_CACHE_TTL_SECONDS)
-        if gzip_bytes is not None:
-            self.cache_backend.set(gzip_key, gzip_bytes, ttl=_SESSIONS_CACHE_TTL_SECONDS)
-        meta_val = f"{etag_plain}|{etag_gzip}|{1 if gzip_bytes is not None else 0}".encode("ascii")
-        self.cache_backend.set(meta_key, meta_val, ttl=_SESSIONS_CACHE_TTL_SECONDS)
-        self.cache_backend.set("sessions:etag:plain", etag_plain.encode("ascii"), ttl=_SESSIONS_CACHE_TTL_SECONDS)
-        self.cache_backend.set("sessions:etag:gzip", etag_gzip.encode("ascii"), ttl=_SESSIONS_CACHE_TTL_SECONDS)
+        sf_lock = self._get_single_flight_lock(cache_key)
+        with sf_lock:
+            hit = self._lookup_cached_sessions_response(cache_key, clamped_limit, target, accept_gzip, user=user)
+            if hit is not None:
+                return hit
 
-        with self._read_cache_lock:
-            self._json_cache[(clamped_limit, target)] = plain_bytes
+            l2_active = self.cache_backend.is_l2_active()
+            version = self.cache_backend.get_version(_SESSIONS_VERSION_KEY)
+            if not self._any_shard_exists():
+                sessions: list[dict[str, Any]] = []
+                plain_bytes = b'{"sessions":[],"count":0}'
+            else:
+                sessions = self._query_all_shards(clamped_limit, target, user=user)
+                plain_bytes = json.dumps(
+                    {"sessions": sessions, "count": len(sessions)},
+                    separators=(",", ":"),
+                    ensure_ascii=False,
+                ).encode("utf-8")
 
-        if accept_gzip and gzip_bytes is not None:
-            return gzip_bytes, etag_gzip, True, version
-        return plain_bytes, etag_plain, False, version
+            gzip_bytes = gzip.compress(plain_bytes, compresslevel=6) if len(plain_bytes) > 256 else None
+            digest = hashlib.blake2b(plain_bytes, digest_size=8).hexdigest()
+            etag_plain = f'"sess-v{version}-l{clamped_limit}-{digest}-0"'
+            etag_gzip = f'"sess-v{version}-l{clamped_limit}-{digest}-1"' if gzip_bytes is not None else etag_plain
 
-    def list_sessions_json_bytes(self, limit: int = 50, target: Optional[str] = None) -> bytes:
+            eff_ttl = _SESSIONS_CACHE_TTL_SECONDS if l2_active else SESSIONS_COALESCE_TTL_SECONDS
+            prefix = self._sessions_cache_prefix(version, clamped_limit, target, user=user)
+            self.cache_backend.set(f"{prefix}:json", plain_bytes, ttl=eff_ttl)
+            if gzip_bytes is not None:
+                self.cache_backend.set(f"{prefix}:gzip", gzip_bytes, ttl=eff_ttl)
+            meta_val = f"{etag_plain}|{etag_gzip}|{1 if gzip_bytes is not None else 0}".encode("ascii")
+            self.cache_backend.set(f"{prefix}:meta", meta_val, ttl=eff_ttl)
+            self.cache_backend.set("sessions:etag:plain", etag_plain.encode("ascii"), ttl=eff_ttl)
+            self.cache_backend.set("sessions:etag:gzip", etag_gzip.encode("ascii"), ttl=eff_ttl)
+
+            expires_at = time.monotonic() + SESSIONS_COALESCE_TTL_SECONDS
+            with self._read_cache_lock:
+                if len(self._read_cache) > 256:
+                    self._read_cache.clear()
+                if len(self._json_cache) > 256:
+                    self._json_cache.clear()
+                self._read_cache[cache_key] = (expires_at, version, sessions)
+                self._read_cache_version = version
+                self._json_cache[cache_key] = (
+                    expires_at,
+                    version,
+                    plain_bytes,
+                    gzip_bytes,
+                    etag_plain,
+                    etag_gzip,
+                )
+
+            if accept_gzip and gzip_bytes is not None:
+                return gzip_bytes, etag_gzip, True, version
+            return plain_bytes, etag_plain, False, version
+
+    def list_sessions_json_bytes(
+        self,
+        limit: int = 50,
+        target: Optional[str] = None,
+        user: Optional[str] = None,
+    ) -> bytes:
         """Retorna o JSON serializado de list_sessions com cache L1/L2 versionado por sessions:version."""
-        body, _, _, _ = self.get_sessions_cached(limit=limit, accept_gzip=False, target=target)
+        body, _, _, _ = self.get_sessions_cached(limit=limit, accept_gzip=False, target=target, user=user)
         return body
+
+    @staticmethod
+    def _prune_presence_dict(
+        entries: dict[str, dict[str, Any]],
+        now_epoch: float,
+        ttl_seconds: float,
+    ) -> dict[str, dict[str, Any]]:
+        valid: list[Tuple[str, dict[str, Any]]] = []
+        for k, entry in entries.items():
+            if not isinstance(entry, dict):
+                continue
+            try:
+                seen_epoch = float(entry.get("last_seen_epoch", 0.0))
+            except (TypeError, ValueError):
+                continue
+            age = now_epoch - seen_epoch
+            if -5.0 <= age <= ttl_seconds:
+                valid.append((k, entry))
+        if len(valid) > MAX_ACTIVE_USERS_TRACKED:
+            valid.sort(key=lambda item: float(item[1].get("last_seen_epoch", 0.0)), reverse=True)
+            valid = valid[:MAX_ACTIVE_USERS_TRACKED]
+        return dict(valid)
+
+    @classmethod
+    def _merge_presence_dicts(
+        cls,
+        base: dict[str, dict[str, Any]],
+        incoming: dict[str, dict[str, Any]],
+        now_epoch: float,
+        ttl_seconds: float,
+    ) -> dict[str, dict[str, Any]]:
+        merged: dict[str, dict[str, Any]] = dict(base)
+        for k, entry in incoming.items():
+            if not isinstance(entry, dict):
+                continue
+            cur = merged.get(k)
+            if cur is None or float(entry.get("last_seen_epoch", 0.0)) >= float(cur.get("last_seen_epoch", 0.0)):
+                merged[k] = entry
+        return cls._prune_presence_dict(merged, now_epoch, ttl_seconds)
+
+    def _resolve_presence_lookup_key(
+        self,
+        payload: dict[str, Any],
+        client_ip: Optional[str],
+    ) -> str:
+        uid_guess, uname_guess = self._extract_user_fields(payload)
+        ip_label = self._clean_text_field(client_ip, 64)
+        return uid_guess or uname_guess or (f"station-{ip_label}" if ip_label else "anon")
+
+    def _build_presence_entry(
+        self,
+        payload: dict[str, Any],
+        client_ip: Optional[str],
+        prev_entry: Optional[dict[str, Any]],
+        now_epoch: float,
+    ) -> Tuple[str, dict[str, Any]]:
+        user_id, user_name = self._extract_user_fields(payload)
+        ip_label = self._clean_text_field(client_ip, 64)
+        resolved_id = user_id or user_name or (f"station-{ip_label}" if ip_label else "anon")
+        resolved_name = user_name or user_id or (f"Estação ({ip_label})" if ip_label else "Atirador")
+
+        target = self._clean_text_field(
+            payload.get("target") or payload.get("target_id") or payload.get("profile"),
+            64,
+        )
+        if target is None and prev_entry is not None:
+            target = prev_entry.get("target")
+
+        raw_round = None
+        for round_key in ("last_round", "round", "round_number", "roundNumber", "currentRound"):
+            if round_key in payload and payload[round_key] is not None:
+                raw_round = payload[round_key]
+                break
+
+        last_round: Optional[Union[int, str]] = None
+        if raw_round is not None and not isinstance(raw_round, bool):
+            try:
+                last_round = int(raw_round)
+            except (TypeError, ValueError):
+                last_round = self._clean_text_field(raw_round, 32)
+        elif prev_entry is not None:
+            last_round = prev_entry.get("last_round")
+
+        shots = payload.get("shots")
+        shot_count: Optional[int] = None
+        if isinstance(shots, list):
+            shot_count = len(shots)
+        else:
+            raw_sc = payload.get("shot_count", payload.get("shotCount"))
+            if raw_sc is not None and not isinstance(raw_sc, bool):
+                try:
+                    shot_count = max(0, int(raw_sc))
+                except (TypeError, ValueError):
+                    shot_count = None
+        if shot_count is None and prev_entry is not None:
+            shot_count = prev_entry.get("shot_count")
+
+        resolved_ip = ip_label or (prev_entry.get("client_ip") if prev_entry is not None else None)
+        now_iso = datetime.fromtimestamp(now_epoch, tz=timezone.utc).isoformat()
+
+        exam_mode = self._clean_text_field(payload.get("examMode") or payload.get("exam_mode"), 32)
+        if exam_mode is None and prev_entry is not None:
+            exam_mode = prev_entry.get("exam_mode")
+        exam_status = self._clean_text_field(payload.get("examStatus") or payload.get("exam_status"), 32)
+        if exam_status is None and prev_entry is not None:
+            exam_status = prev_entry.get("exam_status")
+
+        entry: dict[str, Any] = {
+            "user_id": resolved_id,
+            "user_name": resolved_name,
+            "target": target,
+            "last_round": last_round,
+            "shot_count": shot_count if shot_count is not None else 0,
+            "client_ip": resolved_ip,
+            "last_seen_at": now_iso,
+            "last_seen_epoch": now_epoch,
+        }
+        if exam_mode is not None:
+            entry["exam_mode"] = exam_mode
+        if exam_status is not None:
+            entry["exam_status"] = exam_status
+        return resolved_id, entry
+
+    def _update_active_user_memory(self, payload: dict[str, Any], client_ip: Optional[str]) -> dict[str, Any]:
+        now_epoch = time.time()
+        with self._users_lock:
+            self._active_users = self._prune_presence_dict(
+                self._active_users, now_epoch, self._users_ttl_seconds
+            )
+            lookup_key = self._resolve_presence_lookup_key(payload, client_ip)
+            prev = self._active_users.get(lookup_key)
+            key, entry = self._build_presence_entry(payload, client_ip, prev, now_epoch)
+            self._active_users[key] = entry
+            return dict(entry)
+
+    def _read_l2_presence(self, now_epoch: float, ttl: float) -> dict[str, dict[str, Any]]:
+        if not self.cache_backend.is_l2_active():
+            return {}
+        raw = self.cache_backend.get("users:active_registry", bypass_l1=True)
+        if not raw:
+            return {}
+        try:
+            parsed = json.loads(raw.decode("utf-8"))
+            if isinstance(parsed, dict):
+                return self._prune_presence_dict(parsed, now_epoch, ttl)
+        except Exception:
+            pass
+        return {}
+
+    def _write_l2_presence(self, entries: dict[str, dict[str, Any]], ttl: float) -> None:
+        if not self.cache_backend.is_l2_active():
+            return
+        try:
+            raw = json.dumps(entries, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+            self.cache_backend.set("users:active_registry", raw, ttl=ttl, l1_ttl=min(5.0, ttl))
+        except Exception:
+            pass
+
+    def _read_file_presence_locked(self, now_epoch: float, ttl: float) -> dict[str, dict[str, Any]]:
+        if not self._users_presence_path.exists():
+            return {}
+        try:
+            parsed = json.loads(self._users_presence_path.read_text(encoding="utf-8"))
+            if isinstance(parsed, dict):
+                return self._prune_presence_dict(parsed, now_epoch, ttl)
+        except Exception:
+            pass
+        return {}
+
+    def _write_file_presence_locked(self, entries: dict[str, dict[str, Any]]) -> None:
+        self._users_presence_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = self._users_presence_path.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
+        tmp_path.write_text(
+            json.dumps(entries, separators=(",", ":"), ensure_ascii=False),
+            encoding="utf-8",
+        )
+        os.replace(tmp_path, self._users_presence_path)
+
+    def _sync_presence_file(
+        self,
+        now_epoch: float,
+        ttl: float,
+        *,
+        write: bool,
+        on_disk_entries: Optional[Any] = None,
+    ) -> None:
+        lock_fh = None
+        try:
+            if fcntl is not None:
+                self._users_presence_lock_path.parent.mkdir(parents=True, exist_ok=True)
+                lock_fh = open(self._users_presence_lock_path, "a+", encoding="utf-8")
+                fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX if write else fcntl.LOCK_SH)
+            disk_entries = self._read_file_presence_locked(now_epoch, ttl)
+            if on_disk_entries is not None:
+                on_disk_entries(disk_entries)
+            self._active_users = self._merge_presence_dicts(disk_entries, self._active_users, now_epoch, ttl)
+            if write:
+                self._write_file_presence_locked(self._active_users)
+        except OSError:
+            pass
+        finally:
+            if lock_fh is not None:
+                try:
+                    if fcntl is not None:
+                        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+                finally:
+                    lock_fh.close()
+
+    @staticmethod
+    def _format_public_users(entries: dict[str, dict[str, Any]], now_epoch: float, ttl: float) -> list[dict[str, Any]]:
+        ordered = sorted(
+            entries.values(),
+            key=lambda e: float(e.get("last_seen_epoch", 0.0)),
+            reverse=True,
+        )
+        out: list[dict[str, Any]] = []
+        for entry in ordered:
+            age = max(0.0, now_epoch - float(entry.get("last_seen_epoch", now_epoch)))
+            item = {
+                "user_id": entry.get("user_id"),
+                "user_name": entry.get("user_name"),
+                "target": entry.get("target"),
+                "last_round": entry.get("last_round"),
+                "shot_count": entry.get("shot_count", 0),
+                "client_ip": entry.get("client_ip"),
+                "last_seen_at": entry.get("last_seen_at"),
+                "ttl_remaining_s": round(max(0.0, ttl - age), 1),
+            }
+            if entry.get("exam_mode") is not None:
+                item["exam_mode"] = entry.get("exam_mode")
+            if entry.get("exam_status") is not None:
+                item["exam_status"] = entry.get("exam_status")
+            out.append(item)
+        return out
+
+    def record_user_presence(
+        self,
+        payload: dict[str, Any],
+        *,
+        client_ip: Optional[str] = None,
+        ttl_seconds: Optional[float] = None,
+    ) -> Tuple[dict[str, Any], list[dict[str, Any]]]:
+        """Registra/renova usuário ativo em RAM + L2/arquivo compartilhado com TTL de 60s."""
+        ttl = max(1.0, float(ttl_seconds if ttl_seconds is not None else self._users_ttl_seconds))
+        now_epoch = time.time()
+
+        with self._users_lock:
+            self._active_users = self._prune_presence_dict(self._active_users, now_epoch, ttl)
+            lookup_key = self._resolve_presence_lookup_key(payload, client_ip)
+            prev = self._active_users.get(lookup_key)
+            key, new_entry = self._build_presence_entry(payload, client_ip, prev, now_epoch)
+            self._active_users[key] = new_entry
+
+            used_l2 = False
+            if self.cache_backend.is_l2_active():
+                l2_entries = self._read_l2_presence(now_epoch, ttl)
+                if self.cache_backend.is_l2_active():
+                    merged = self._merge_presence_dicts(l2_entries, self._active_users, now_epoch, ttl)
+                    self._active_users = merged
+                    self._write_l2_presence(merged, ttl)
+                    used_l2 = True
+
+            if not used_l2 and self._users_presence_path.parent.exists():
+                def _refresh_from_disk(disk_entries: dict[str, dict[str, Any]]) -> None:
+                    nonlocal new_entry
+                    prev_disk = disk_entries.get(key)
+                    if prev_disk is not None and prev is None:
+                        _, new_entry = self._build_presence_entry(payload, client_ip, prev_disk, now_epoch)
+                        self._active_users[key] = new_entry
+
+                self._sync_presence_file(now_epoch, ttl, write=True, on_disk_entries=_refresh_from_disk)
+
+            public_users = self._format_public_users(self._active_users, now_epoch, ttl)
+            public_self = next((u for u in public_users if u["user_id"] == key), None)
+            if public_self is None:
+                public_self = self._format_public_users({key: new_entry}, now_epoch, ttl)[0]
+            return public_self, public_users
+
+    def list_active_users(self, ttl_seconds: Optional[float] = None) -> list[dict[str, Any]]:
+        """Retorna a lista de usuários/estações conectados dentro da janela de TTL (60s)."""
+        ttl = max(1.0, float(ttl_seconds if ttl_seconds is not None else self._users_ttl_seconds))
+        now_epoch = time.time()
+        with self._users_lock:
+            self._active_users = self._prune_presence_dict(self._active_users, now_epoch, ttl)
+            used_l2 = False
+            if self.cache_backend.is_l2_active():
+                l2_entries = self._read_l2_presence(now_epoch, ttl)
+                if self.cache_backend.is_l2_active():
+                    self._active_users = self._merge_presence_dicts(l2_entries, self._active_users, now_epoch, ttl)
+                    used_l2 = True
+            if not used_l2 and self._users_presence_path.exists():
+                self._sync_presence_file(now_epoch, ttl, write=False)
+            return self._format_public_users(self._active_users, now_epoch, ttl)
 
     def register_close_callback(self, callback: Any) -> None:
         """Registra callback executado imediatamente quando SessionStore.close() é acionado."""
@@ -1135,6 +1920,7 @@ class SessionStore:
             if worker.is_alive():
                 remaining = max(0.05, deadline - time.monotonic())
                 worker.join(timeout=remaining)
+        self._close_read_connections()
 
 
 def _get_default_session_store() -> SessionStore:
@@ -1292,7 +2078,7 @@ class DynamicWorkerPool:
                     t.join(timeout=15.0)
 
 
-def _raise_nofile_limit(target: int = 16384) -> None:
+def _raise_nofile_limit(target: int = NOFILE_TARGET_LIMIT) -> None:
     """Eleva o limite soft de file descriptors (RLIMIT_NOFILE) até o teto permitido pelo kernel."""
     if resource is None:
         return
@@ -1891,6 +2677,22 @@ class DevRequestHandler(SimpleHTTPRequestHandler):
             path_clean = "/index.html"
 
         if path_clean.startswith("/lib/"):
+            src_file = self._safe_join(EDIT_SRC, path_clean)
+            rel_clean = path_clean.lstrip("/")
+            br_file = self._safe_join(DATA_DIR, f"{rel_clean}.br")
+            gz_file = self._safe_join(DATA_DIR, f"{rel_clean}.gz")
+            has_edit_or_comp = (
+                (src_file is not None and src_file.is_file())
+                or (
+                    self.force_gzip_dir
+                    and (
+                        (br_file is not None and br_file.is_file())
+                        or (gz_file is not None and gz_file.is_file())
+                    )
+                )
+            )
+            if has_edit_or_comp:
+                return src_file, br_file, gz_file, False
             p = self._safe_join(LIB_DIR, path_clean[len("/lib/"):])
             return p, None, None, False
 
@@ -2028,6 +2830,7 @@ class DevRequestHandler(SimpleHTTPRequestHandler):
         status_code: int,
         payload: dict[str, Any],
         cache_control: str = "no-cache, no-store",
+        head_only: bool = False,
     ) -> None:
         body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         self._cache_control_override = cache_control
@@ -2035,7 +2838,53 @@ class DevRequestHandler(SimpleHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(memoryview(body))
+        if not head_only:
+            self.wfile.write(memoryview(body))
+
+    def _read_json_body(self, max_bytes: int = MAX_SESSION_PAYLOAD_BYTES) -> Optional[dict[str, Any]]:
+        raw_cl = self.headers.get("Content-Length")
+        if raw_cl is None:
+            self.close_connection = True
+            self._send_json(400, {"error": "Header Content-Length obrigatório"})
+            return None
+
+        try:
+            content_length = int(raw_cl.strip())
+        except ValueError:
+            self.close_connection = True
+            self._send_json(400, {"error": "Content-Length inválido"})
+            return None
+
+        if content_length <= 0:
+            self.close_connection = True
+            self._send_json(400, {"error": "Payload vazio"})
+            return None
+
+        if content_length > max_bytes:
+            self.close_connection = True
+            self._send_json(
+                413,
+                {"error": "Payload Too Large", "max_bytes": max_bytes},
+            )
+            return None
+
+        raw_body = self.rfile.read(content_length)
+        if len(raw_body) != content_length:
+            self.close_connection = True
+            self._send_json(400, {"error": "Corpo da requisição incompleto"})
+            return None
+
+        try:
+            payload = json.loads(raw_body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self._send_json(400, {"error": "JSON inválido"})
+            return None
+
+        if not isinstance(payload, dict):
+            self._send_json(400, {"error": "JSON deve ser um objeto"})
+            return None
+
+        return payload
 
     def _send_file_bytes(
         self,
@@ -2144,12 +2993,18 @@ class DevRequestHandler(SimpleHTTPRequestHandler):
             if raw_t:
                 target_filter = raw_t
 
+        user_filter: Optional[str] = None
+        if "user" in qs and qs["user"]:
+            raw_u = qs["user"][0].strip()
+            if raw_u:
+                user_filter = raw_u
+
         store = self._get_session_store()
         enc_pref = self._get_enc_preference()
         accept_gzip = "gzip" in enc_pref
 
         if self.headers.get("If-None-Match"):
-            meta = store.get_sessions_meta(limit=limit, target=target_filter)
+            meta = store.get_sessions_meta(limit=limit, target=target_filter, user=user_filter)
             if meta is not None:
                 etag_plain, etag_gzip, has_gzip, _ = meta
                 expected_etag = etag_gzip if (accept_gzip and has_gzip) else etag_plain
@@ -2161,6 +3016,7 @@ class DevRequestHandler(SimpleHTTPRequestHandler):
             limit=limit,
             accept_gzip=accept_gzip,
             target=target_filter,
+            user=user_filter,
         )
         if self._etag_matches(etag):
             self._send_304(etag, vary_encoding=True, cache_control="no-cache, must-revalidate")
@@ -2179,55 +3035,53 @@ class DevRequestHandler(SimpleHTTPRequestHandler):
             self.wfile.write(memoryview(body))
 
     def _handle_post_sessions(self) -> None:
-        raw_cl = self.headers.get("Content-Length")
-        if raw_cl is None:
-            self.close_connection = True
-            self._send_json(400, {"error": "Header Content-Length obrigatório"})
+        payload = self._read_json_body(MAX_SESSION_PAYLOAD_BYTES)
+        if payload is None:
             return
 
+        store = self._get_session_store()
         try:
-            content_length = int(raw_cl.strip())
-        except ValueError:
-            self.close_connection = True
-            self._send_json(400, {"error": "Content-Length inválido"})
-            return
-
-        if content_length <= 0:
-            self.close_connection = True
-            self._send_json(400, {"error": "Payload vazio"})
-            return
-
-        if content_length > MAX_SESSION_PAYLOAD_BYTES:
-            self.close_connection = True
-            self._send_json(
-                413,
-                {"error": "Payload Too Large", "max_bytes": MAX_SESSION_PAYLOAD_BYTES},
-            )
-            return
-
-        raw_body = self.rfile.read(content_length)
-        if len(raw_body) != content_length:
-            self.close_connection = True
-            self._send_json(400, {"error": "Corpo da requisição incompleto"})
-            return
-
-        try:
-            payload = json.loads(raw_body.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            self._send_json(400, {"error": "JSON inválido"})
-            return
-
-        if not isinstance(payload, dict):
-            self._send_json(400, {"error": "JSON deve ser um objeto"})
-            return
-
-        try:
-            session_id = self._get_session_store().enqueue(payload)
+            session_id = store.enqueue(payload)
         except queue.Full:
             self._send_json(503, {"error": "Service Unavailable", "detail": "Fila de sessões cheia"})
             return
 
+        user_id_str, user_name_str = store._extract_user_fields(payload)
+        if user_id_str is not None or user_name_str is not None:
+            store.record_user_presence(payload, client_ip=self.address_string())
+
         self._send_json(202, {"status": "accepted", "session_id": session_id})
+
+    def _handle_get_users(self, head_only: bool = False) -> None:
+        store = self._get_session_store()
+        active_users = store.list_active_users()
+        self._send_json(
+            200,
+            {
+                "active_users": active_users,
+                "count": len(active_users),
+                "ttl_seconds": int(USER_PRESENCE_TTL_SECONDS),
+            },
+            cache_control="no-cache, no-store",
+            head_only=head_only,
+        )
+
+    def _handle_post_users_heartbeat(self) -> None:
+        payload = self._read_json_body(16384)
+        if payload is None:
+            return
+
+        store = self._get_session_store()
+        user_entry, active_users = store.record_user_presence(payload, client_ip=self.address_string())
+        self._send_json(
+            200,
+            {
+                "status": "ok",
+                "user": user_entry,
+                "count": len(active_users),
+                "ttl_seconds": int(USER_PRESENCE_TTL_SECONDS),
+            },
+        )
 
     def _handle_api_health(self, head_only: bool = False) -> None:
         if hasattr(self.server, "health_snapshot_bytes"):
@@ -2279,6 +3133,9 @@ class DevRequestHandler(SimpleHTTPRequestHandler):
                 return
             if path_clean == "/api/sessions" or path_clean == "/api/sessions/":
                 self._handle_get_sessions(head_only=head_only)
+                return
+            if path_clean == "/api/users" or path_clean == "/api/users/":
+                self._handle_get_users(head_only=head_only)
                 return
 
         route_path = "/index.html" if path_clean in ("", "/") else path_clean
@@ -2372,6 +3229,12 @@ class DevRequestHandler(SimpleHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError, TimeoutError, ssl.SSLError):
                 self.close_connection = True
             return
+        if path_clean == "/api/users/heartbeat":
+            try:
+                self._handle_post_users_heartbeat()
+            except (BrokenPipeError, ConnectionResetError, TimeoutError, ssl.SSLError):
+                self.close_connection = True
+            return
         self.send_error(404, "Not Found")
 
     def end_headers(self) -> None:
@@ -2403,16 +3266,79 @@ class DevRequestHandler(SimpleHTTPRequestHandler):
         sys.stderr.write(f"[{self.client_address[0]}] {format % args}\n")
 
 
-def _resolve_process_count(processes: Optional[int] = None) -> int:
+def _supports_reuseport() -> bool:
+    """Verifica se o socket TCP suporta SO_REUSEPORT no sistema operacional atual."""
+    if not hasattr(socket, "SO_REUSEPORT"):
+        return False
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+        return True
+    except OSError:
+        return False
+
+
+def _resolve_process_count(processes: Optional[int] = None, *, auto_scale: bool = False) -> int:
     if processes is not None:
         return max(1, int(processes))
     raw = os.environ.get("TARGETS_WORKERS_PROC", "").strip()
-    if not raw:
-        return 1
-    try:
-        return max(1, int(raw))
-    except ValueError:
-        return 1
+    if raw:
+        try:
+            return max(1, int(raw))
+        except ValueError:
+            pass
+    if auto_scale and _supports_reuseport():
+        return min(4, max(2, os.cpu_count() or 2))
+    return 1
+
+
+def _resolve_startup_shards(proc_count: int, num_shards: Optional[int] = None) -> int:
+    """Resolve a quantidade de shards SQLite WAL no startup mantendo DEFAULT_DB_SHARDS=1 em testes unitários."""
+    if num_shards is not None:
+        return max(1, int(num_shards))
+    raw = os.environ.get("TARGETS_DB_SHARDS", "").strip()
+    if raw:
+        try:
+            return max(1, int(raw))
+        except ValueError:
+            pass
+    if proc_count > 1:
+        return min(4, proc_count)
+    return DEFAULT_DB_SHARDS
+
+
+def _print_startup_banner(
+    *,
+    use_https: bool,
+    port: int,
+    ips_locais: list[str],
+    proc_count: int,
+    eff_max_workers: int,
+    num_shards: int,
+    force_gzip: bool,
+) -> None:
+    proto = "HTTPS" if use_https else "HTTP"
+    scheme = "https" if use_https else "http"
+    total_slots = proc_count * eff_max_workers
+    print("\n" + "=" * 68)
+    if proc_count > 1:
+        print(
+            f"CLUSTER {proto} SO_REUSEPORT ATIVO ({proc_count} PROCESSOS, {eff_max_workers} WORKERS/PROC)"
+            f"{' [DATA]' if force_gzip else ''}"
+        )
+    else:
+        print(f"SERVIDOR {proto} CONCORRENTE ATIVO (TARGETS_VIRTU){' [DATA]' if force_gzip else ''}")
+    print("=" * 68)
+    print(f"• Localhost: {scheme}://localhost:{port}")
+    if len(ips_locais) == 1:
+        print(f"• Rede Local (Wi-Fi/LAN/Hotspot): {scheme}://{ips_locais[0]}:{port}")
+    else:
+        print("• Rede Local (Wi-Fi/LAN/Hotspot - Múltiplos Dispositivos):")
+        for ip in ips_locais:
+            print(f"  - {scheme}://{ip}:{port}")
+    print(f"• Healthcheck: {scheme}://127.0.0.1:{port}/api/health")
+    print(f"• Capacidade: {proc_count} processo(s) × {eff_max_workers} workers ({total_slots} conexões) | {num_shards} shard(s) WAL")
+    print("=" * 68 + "\n")
 
 
 def _worker_process_main(
@@ -2472,11 +3398,15 @@ def iniciar_servidor(
     quiet_logs: bool = False,
     max_workers: Optional[int] = None,
     processes: Optional[int] = None,
+    num_shards: Optional[int] = None,
 ) -> None:
-    ip_local = obter_ip_local()
+    _raise_nofile_limit(NOFILE_TARGET_LIMIT)
+    ips_locais = obter_ips_locais()
+    ip_local = ips_locais[0]
     DevRequestHandler.force_gzip_dir = force_gzip
     DevRequestHandler.quiet_logs = quiet_logs or (os.environ.get("TARGETS_QUIET_LOGS") == "1")
-    proc_count = _resolve_process_count(processes)
+    proc_count = _resolve_process_count(processes, auto_scale=True)
+    eff_num_shards = _resolve_startup_shards(proc_count, num_shards)
     default_workers = DEFAULT_CLUSTER_MAX_WORKERS if proc_count > 1 else DEFAULT_MAX_WORKERS
     eff_max_workers = _resolve_max_workers(max_workers, default_workers=default_workers)
     porta = port or (8443 if use_https else 8000)
@@ -2484,9 +3414,10 @@ def iniciar_servidor(
     cert_path: Optional[Path] = None
     key_path: Optional[Path] = None
     if use_https:
-        cert_path, key_path = gerar_certificado_autoassinado(ip_local=ip_local)
+        cert_path, key_path = gerar_certificado_autoassinado(ip_local=ip_local, ips_locais=ips_locais)
 
     if proc_count > 1:
+        SessionStore.initialize_shards(SESSIONS_DB_PATH, num_shards=eff_num_shards)
         mp_ctx = multiprocessing.get_context("spawn")
         workers: list[multiprocessing.Process] = []
         for idx in range(proc_count):
@@ -2501,24 +3432,24 @@ def iniciar_servidor(
                     force_gzip,
                     quiet_logs,
                     eff_max_workers,
+                    None,
+                    None,
+                    eff_num_shards,
                 ),
                 name=f"targets-worker-{idx}",
             )
             proc.start()
             workers.append(proc)
 
-        proto = "HTTPS" if use_https else "HTTP"
-        scheme = "https" if use_https else "http"
-        print("\n" + "=" * 60)
-        print(
-            f"CLUSTER {proto} SO_REUSEPORT ATIVO ({proc_count} PROCESSOS, {eff_max_workers} WORKERS/PROC)"
-            f"{' [DATA]' if force_gzip else ''}"
+        _print_startup_banner(
+            use_https=use_https,
+            port=porta,
+            ips_locais=ips_locais,
+            proc_count=proc_count,
+            eff_max_workers=eff_max_workers,
+            num_shards=eff_num_shards,
+            force_gzip=force_gzip,
         )
-        print("=" * 60)
-        print(f"• Localhost: {scheme}://localhost:{porta}")
-        print(f"• Rede Wi-Fi: {scheme}://{ip_local}:{porta}")
-        print(f"• Healthcheck: {scheme}://127.0.0.1:{porta}/api/health")
-        print("=" * 60 + "\n")
 
         try:
             for proc in workers:
@@ -2532,28 +3463,27 @@ def iniciar_servidor(
                 proc.join(timeout=5.0)
         return
 
+    httpd = ThreadedHTTPSServer(
+        ("0.0.0.0", porta),
+        DevRequestHandler,
+        max_workers=eff_max_workers,
+        reuse_port=True,
+        num_shards=eff_num_shards,
+    )
     if use_https:
         assert cert_path is not None and key_path is not None
-        httpd = ThreadedHTTPSServer(("0.0.0.0", porta), DevRequestHandler, max_workers=eff_max_workers, reuse_port=True)
         ctx = create_ssl_context(cert_path, key_path)
         httpd.wrap_ssl(ctx, do_handshake_on_connect=False)
 
-        print("\n" + "=" * 60)
-        print(f"SERVIDOR HTTPS CONCORRENTE ATIVO (TARGETS_VIRTU){' [DATA]' if force_gzip else ''}")
-        print("=" * 60)
-        print(f"• Localhost: https://localhost:{porta}")
-        print(f"• Rede Wi-Fi: https://{ip_local}:{porta}")
-        print(f"• Healthcheck: https://127.0.0.1:{porta}/api/health")
-        print("=" * 60 + "\n")
-    else:
-        httpd = ThreadedHTTPSServer(("0.0.0.0", porta), DevRequestHandler, max_workers=eff_max_workers, reuse_port=True)
-        print("\n" + "=" * 60)
-        print(f"SERVIDOR HTTP CONCORRENTE ATIVO (TARGETS_VIRTU){' [DATA]' if force_gzip else ''}")
-        print("=" * 60)
-        print(f"• Localhost: http://localhost:{porta}")
-        print(f"• Rede Wi-Fi: http://{ip_local}:{porta}")
-        print(f"• Healthcheck: http://127.0.0.1:{porta}/api/health")
-        print("=" * 60 + "\n")
+    _print_startup_banner(
+        use_https=use_https,
+        port=porta,
+        ips_locais=ips_locais,
+        proc_count=1,
+        eff_max_workers=eff_max_workers,
+        num_shards=eff_num_shards,
+        force_gzip=force_gzip,
+    )
 
     try:
         httpd.serve_forever()
@@ -2572,6 +3502,7 @@ if __name__ == "__main__":
     custom_port: Optional[int] = None
     custom_workers: Optional[int] = None
     custom_processes: Optional[int] = None
+    custom_shards: Optional[int] = None
     for a in raw_args:
         if a.startswith("--port="):
             custom_port = int(a.split("=", 1)[1])
@@ -2579,6 +3510,8 @@ if __name__ == "__main__":
             custom_workers = int(a.split("=", 1)[1])
         elif a.startswith("--processes=") or a.startswith("--procs="):
             custom_processes = int(a.split("=", 1)[1])
+        elif a.startswith("--shards="):
+            custom_shards = int(a.split("=", 1)[1])
     iniciar_servidor(
         use_https=usar_https,
         port=custom_port,
@@ -2586,4 +3519,5 @@ if __name__ == "__main__":
         quiet_logs=quiet,
         max_workers=custom_workers,
         processes=custom_processes,
+        num_shards=custom_shards,
     )

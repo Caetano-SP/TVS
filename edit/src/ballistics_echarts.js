@@ -18,18 +18,47 @@
   const MM_PER_PX_Y = 297 / TARGET_H;
   const ROUNDS_STORAGE_KEY = 'targets_virtu_rounds_v1';
 
+  const CHART_FONT = '"Plus Jakarta Sans", "DM Sans", "IBM Plex Sans", "Segoe UI", system-ui, Roboto, sans-serif';
+
   const ZONE_COLORS = {
-    X: '#16a34a',
-    '10': '#4caf50',
-    '9': '#2563eb',
-    '8': '#0284c7',
-    '7': '#f59e0b',
-    '6': '#ea580c',
-    '5': '#64748b',
-    A: '#4caf50',
-    C: '#2563eb',
-    D: '#f59e0b',
-    M: '#d32f2f'
+    X: '#A9DFD8',
+    '10': '#A9DFD8',
+    '9': '#56C6F6',
+    '8': '#56C6F6',
+    '7': '#6D6D7A',
+    '6': '#6D6D7A',
+    '5': '#6D6D7A',
+    '4': '#87888C',
+    '3': '#87888C',
+    '2': '#87888C',
+    '1': '#87888C',
+    A: '#A9DFD8',
+    C: '#56C6F6',
+    D: '#87888C',
+    M: '#6D6D7A',
+    ERR: '#F66B79',
+    'PÓS': '#F66B79',
+    POS: '#F66B79',
+    Y5: '#FCB859',
+    Y4: '#FCB859',
+    Y3: '#F07F1E',
+    G5: '#6FC666',
+    G4: '#6FC666',
+    G3: '#4ABA42',
+    R5: '#F66B79',
+    R4: '#F66B79',
+    R3: '#FF3F56',
+    B5: '#56C6F6',
+    B4: '#56C6F6',
+    B3: '#20AEF3',
+    C5: '#A9DFD8',
+    C4: '#56C6F6',
+    C3: '#87888C',
+    T5: '#A9DFD8',
+    T4: '#56C6F6',
+    T3: '#6D6D7A',
+    T2: '#87888C',
+    T1: '#87888C'
   };
 
   // Geometria canônica (600x800) de cada modelo de alvo
@@ -68,18 +97,225 @@
     { zone: '6', r: 225, pts: 6 }
   ];
 
+  // Geometria canônica (600x800) extraída das 31 máscaras PNG de lib/TargetIdentifier-master/masks/
+  // Alvo Olímpico 360Virtu (11 elipses compensando a razão A4 -> 600x800)
+  const OLIMPICO_360_RINGS = [
+    { zone: 'X', pts: 10, cx: 299.5, cy: 394.5, rx: 10.0, ry: 9.0 },
+    { zone: '10', pts: 10, cx: 300.0, cy: 395.0, rx: 22.5, ry: 21.5 },
+    { zone: '9', pts: 9, cx: 300.0, cy: 394.5, rx: 50.5, ry: 47.0 },
+    { zone: '8', pts: 8, cx: 300.0, cy: 394.5, rx: 82.5, ry: 77.0 },
+    { zone: '7', pts: 7, cx: 300.0, cy: 394.5, rx: 111.5, ry: 104.0 },
+    { zone: '6', pts: 6, cx: 300.0, cy: 395.0, rx: 140.5, ry: 131.5 },
+    { zone: '5', pts: 5, cx: 299.5, cy: 395.0, rx: 170.0, ry: 159.5 },
+    { zone: '4', pts: 4, cx: 300.0, cy: 394.5, rx: 199.5, ry: 187.0 },
+    { zone: '3', pts: 3, cx: 299.5, cy: 394.5, rx: 229.0, ry: 214.0 },
+    { zone: '2', pts: 2, cx: 299.5, cy: 395.0, rx: 259.0, ry: 242.5 },
+    { zone: '1', pts: 1, cx: 301.5, cy: 397.0, rx: 288.0, ry: 269.5 }
+  ];
+
+  // Alvo 4 Cores 360Virtu (4 quadrantes x 3 anéis elípticos extraídos das 12 máscaras)
+  const CORES_360_QUADRANTS = [
+    {
+      code: 'Y',
+      label: 'AMARELO',
+      hex: '#eab308',
+      cx: 163.5,
+      cy: 217.5,
+      rings: [
+        { pts: 5, cx: 163.0, cy: 218.5, rx: 60.5, ry: 57.0 },
+        { pts: 4, cx: 164.0, cy: 217.5, rx: 91.5, ry: 86.0 },
+        { pts: 3, cx: 163.5, cy: 217.0, rx: 123.0, ry: 115.5 }
+      ]
+    },
+    {
+      code: 'G',
+      label: 'VERDE',
+      hex: '#16a34a',
+      cx: 438.0,
+      cy: 217.5,
+      rings: [
+        { pts: 5, cx: 437.5, cy: 218.0, rx: 61.0, ry: 57.5 },
+        { pts: 4, cx: 437.5, cy: 217.5, rx: 92.0, ry: 86.0 },
+        { pts: 3, cx: 439.5, cy: 217.5, rx: 124.0, ry: 116.0 }
+      ]
+    },
+    {
+      code: 'R',
+      label: 'VERMELHO',
+      hex: '#dc2626',
+      cx: 163.0,
+      cy: 580.5,
+      rings: [
+        { pts: 5, cx: 163.5, cy: 580.5, rx: 61.0, ry: 57.0 },
+        { pts: 4, cx: 163.0, cy: 580.5, rx: 91.5, ry: 86.0 },
+        { pts: 3, cx: 162.5, cy: 580.0, rx: 123.0, ry: 115.5 }
+      ]
+    },
+    {
+      code: 'B',
+      label: 'AZUL',
+      hex: '#2563eb',
+      cx: 438.0,
+      cy: 580.5,
+      rings: [
+        { pts: 5, cx: 438.0, cy: 580.5, rx: 61.5, ry: 57.0 },
+        { pts: 4, cx: 438.0, cy: 580.5, rx: 91.5, ry: 86.0 },
+        { pts: 3, cx: 438.0, cy: 580.5, rx: 123.5, ry: 115.0 }
+      ]
+    }
+  ];
+
+  // Alvo Silhueta SAT 360Virtu (3 zonas de cabeça + 5 zonas de corpo extraídas das 8 máscaras)
+  const SILHUETA_360_POLYGONS = {
+    head: [
+      { zone: 'C5', pts: 5, color: '#16a34a', poly: [[295, 71], [285, 75], [282, 77], [277, 83], [274, 90], [274, 101], [277, 108], [287, 117], [293, 119], [298, 119], [299, 120], [301, 119], [307, 119], [312, 117], [320, 111], [325, 102], [326, 93], [323, 84], [316, 76], [304, 71]] },
+      { zone: 'C4', pts: 4, color: '#2563eb', poly: [[289, 60], [275, 67], [267, 75], [261, 89], [261, 103], [267, 116], [277, 126], [291, 132], [309, 132], [323, 126], [332, 118], [339, 103], [338, 84], [330, 71], [317, 62], [306, 59]] },
+      { zone: 'C3', pts: 3, color: '#0284c7', poly: [[273, 53], [258, 65], [248, 84], [248, 107], [258, 126], [277, 140], [292, 144], [317, 142], [336, 132], [347, 119], [353, 101], [352, 84], [345, 69], [332, 56], [314, 48], [291, 47]] }
+    ],
+    body: [
+      { zone: 'T5', pts: 5, color: '#4caf50', poly: [[278, 291], [247, 305], [223, 331], [214, 359], [215, 382], [220, 398], [239, 423], [265, 439], [288, 445], [312, 445], [335, 439], [363, 421], [379, 399], [386, 375], [382, 343], [368, 319], [341, 298], [309, 289]] },
+      { zone: 'T4', pts: 4, color: '#2563eb', poly: [[278, 207], [253, 212], [249, 221], [228, 221], [188, 245], [156, 280], [136, 326], [143, 335], [162, 455], [180, 475], [246, 513], [288, 521], [332, 519], [389, 499], [436, 461], [457, 334], [466, 322], [439, 270], [389, 228], [367, 218], [351, 221], [341, 210]] },
+      { zone: 'T3', pts: 3, color: '#0284c7', poly: [[235, 134], [254, 185], [251, 217], [153, 226], [133, 243], [125, 266], [162, 449], [165, 522], [156, 558], [203, 582], [267, 598], [326, 599], [386, 587], [445, 559], [435, 524], [436, 464], [457, 332], [474, 297], [471, 253], [436, 222], [349, 218], [345, 187], [364, 133]] },
+      { zone: 'T2', pts: 2, color: '#f59e0b', poly: [[266, 48], [239, 62], [228, 104], [253, 180], [251, 218], [165, 222], [127, 259], [125, 296], [143, 334], [166, 494], [135, 639], [235, 674], [344, 678], [465, 641], [434, 490], [474, 266], [445, 226], [349, 218], [345, 188], [372, 108], [357, 57]] },
+      { zone: 'T1', pts: 1, color: '#ea580c', poly: [[286, 32], [245, 54], [228, 104], [253, 180], [251, 218], [166, 222], [127, 258], [165, 482], [128, 711], [158, 720], [170, 765], [292, 765], [300, 740], [307, 765], [429, 765], [441, 720], [472, 711], [434, 490], [474, 266], [439, 224], [349, 219], [347, 177], [372, 106], [363, 67], [328, 36]] }
+    ]
+  };
+
+  // Metadados da Rotina Tática 4 Cores (Cores_routine.py + áudios PT-BR offline + números daltônico 1..4)
+  const FOUR_COLORS_META = {
+    Y: { code: 'Y', label: 'AMARELO', speech: 'Amarelo', audioSrc: 'assets/audio/Amarelo.wav', hex: '#eab308', num: 1, numLabel: '1', numSpeech: 'Um' },
+    G: { code: 'G', label: 'VERDE', speech: 'Verde', audioSrc: 'assets/audio/Verde.wav', hex: '#16a34a', num: 2, numLabel: '2', numSpeech: 'Dois' },
+    R: { code: 'R', label: 'VERMELHO', speech: 'Vermelho', audioSrc: 'assets/audio/Vermelho.wav', hex: '#dc2626', num: 3, numLabel: '3', numSpeech: 'Três' },
+    B: { code: 'B', label: 'AZUL', speech: 'Azul', audioSrc: 'assets/audio/Azul.wav', hex: '#2563eb', num: 4, numLabel: '4', numSpeech: 'Quatro' }
+  };
+
+  // Regras Oficiais de Prova de Porte (Cartilha ANP/DGP/PF) + Treino Livre
+  const EXAM_PASS_THRESHOLD_PCT = 60;
+  const EXAM_PENALTY_POINTS = 5;
+  const POST_TIME_CAPTURE_WINDOW_SEC = 2.5;
+
+  const EXAM_MODES = {
+    PORTE_DEFESA: {
+      id: 'PORTE_DEFESA',
+      label: 'Porte · Defesa Pessoal',
+      shortLabel: 'Defesa Pessoal',
+      isExam: true,
+      passThresholdPct: EXAM_PASS_THRESHOLD_PCT,
+      silhuetaSplitOptions: ['2x5', '1x10'],
+      stages: [
+        {
+          id: 'silhueta_5m',
+          label: 'Parte I · Silhueta 5m',
+          shortLabel: 'Silhueta 5m',
+          profile: 'SILHUETA_360',
+          distanceM: 5,
+          totalShots: 10,
+          maxPoints: 50,
+          passPoints: 30,
+          passPct: 60,
+          supportsSplitToggle: true
+        },
+        {
+          id: 'silhueta_7m',
+          label: 'Parte I · Silhueta 7m',
+          shortLabel: 'Silhueta 7m',
+          profile: 'SILHUETA_360',
+          distanceM: 7,
+          totalShots: 10,
+          maxPoints: 50,
+          passPoints: 30,
+          passPct: 60,
+          supportsSplitToggle: true
+        },
+        {
+          id: 'cores_7m',
+          label: 'Parte II · 4 Cores 7m (10s)',
+          shortLabel: '4 Cores 7m',
+          profile: 'CORES_360',
+          distanceM: 7,
+          totalShots: 24,
+          seriesCount: 6,
+          shotsPerSeries: 4,
+          parTimeSec: 10,
+          maxPoints: 120,
+          passPoints: 72,
+          passPct: 60,
+          supportsSplitToggle: false
+        }
+      ]
+    },
+    PORTE_FUNCIONAL: {
+      id: 'PORTE_FUNCIONAL',
+      label: 'Porte · Funcional Condicionado',
+      shortLabel: 'Funcional Condicionado',
+      isExam: true,
+      passThresholdPct: EXAM_PASS_THRESHOLD_PCT,
+      silhuetaSplitOptions: ['2x5', '1x10'],
+      stages: [
+        {
+          id: 'silhueta_5m',
+          label: 'Parte I · Silhueta 5m',
+          shortLabel: 'Silhueta 5m',
+          profile: 'SILHUETA_360',
+          distanceM: 5,
+          totalShots: 10,
+          maxPoints: 50,
+          passPoints: 30,
+          passPct: 60,
+          supportsSplitToggle: true
+        },
+        {
+          id: 'silhueta_7m',
+          label: 'Parte I · Silhueta 7m',
+          shortLabel: 'Silhueta 7m',
+          profile: 'SILHUETA_360',
+          distanceM: 7,
+          totalShots: 10,
+          maxPoints: 50,
+          passPoints: 30,
+          passPct: 60,
+          supportsSplitToggle: true
+        },
+        {
+          id: 'cores_7m',
+          label: 'Parte II · 4 Cores 7m (8s)',
+          shortLabel: '4 Cores 7m',
+          profile: 'CORES_360',
+          distanceM: 7,
+          totalShots: 24,
+          seriesCount: 6,
+          shotsPerSeries: 4,
+          parTimeSec: 8,
+          maxPoints: 120,
+          passPoints: 72,
+          passPct: 60,
+          supportsSplitToggle: false
+        }
+      ]
+    },
+    TREINO_LIVRE: {
+      id: 'TREINO_LIVRE',
+      label: 'Treino Livre / Precisão',
+      shortLabel: 'Treino Livre',
+      isExam: false,
+      passThresholdPct: EXAM_PASS_THRESHOLD_PCT,
+      silhuetaSplitOptions: ['2x5', '1x10'],
+      stages: []
+    }
+  };
+
   // Estado interno
   const analyticsState = {
     profileOverride: 'AUTO',
     showZonesOverlay: false,
-    detectedProfile: 'VIRTU_A4',
+    detectedProfile: 'OLIMPICO_360',
     lockedModelName: null,
     recognizedArea: {
-      profile: 'VIRTU_A4',
-      label: 'ALVO VIRTU A4 (CONCÊNTRICO)',
+      profile: 'OLIMPICO_360',
+      label: 'Alvo Olímpico (10..1)',
       source: 'padrao',
       bbox: { x: 105, y: 150, w: 390, h: 500 },
-      center: { x: 300, y: 400 },
+      center: { x: 300, y: 394.5 },
       areaPct: 40.6,
       widthMm: 137,
       heightMm: 186,
@@ -91,13 +327,54 @@
     roundStartTimeMs: 0,
     elapsedSeconds: 0,
     prepareTimerId: null,
+    stabilityWaitTimerId: null,
+    waitingForStability: false,
     chronoRafId: null,
+    resizeRafId: null,
+    statsResizeObserver: null,
     audioCtx: null,
     currentShots: [],
     previousRound: null,
     roundsHistory: [],
     sessionId: null,
     lastSyncedRoundKey: null,
+    fourColors: {
+      active: false,
+      phase: 'idle', // 'idle' | 'announcing' | 'shooting' | 'between_series' | 'completed'
+      seriesPairs: [],
+      seriesIndex: 0,
+      shotInSeries: 0,
+      shotNumber: 0,
+      lockedInput: false,
+      skipAudioTimers: false,
+      timers: [],
+      audioCache: {}
+    },
+    exam: {
+      mode: 'TREINO_LIVRE',
+      stageIndex: 0,
+      silhuetaSplitMode: '2x5',
+      seriesIndex: 0,
+      seriesShotsCount: 0,
+      seriesStartTimeMs: 0,
+      seriesElapsedAccumSec: 0,
+      seriesTimerActive: false,
+      colorblindMode: false,
+      parTimeSec: null,
+      remainingSeconds: null,
+      overtimeTriggered: false,
+      overtimeStartMs: 0,
+      postTimeWindowOpen: false,
+      postTimeWindowSec: POST_TIME_CAPTURE_WINDOW_SEC,
+      postTimeTimerId: null,
+      seriesPausedForPane: false,
+      pendingReplayShots: 0,
+      disqualified: false,
+      disqualificationReason: null,
+      malfunctions: [],
+      stageResults: {},
+      examStatus: 'IN_PROGRESS'
+    },
     charts: {
       targetMap: null,
       hfGauge: null,
@@ -108,7 +385,10 @@
     callbacks: {
       getSessionId: null,
       onClearShots: null,
-      onShotsChanged: null
+      onShotsChanged: null,
+      onRoundStart: null,
+      isDeviceStabilized: null,
+      onStabilityWaitChanged: null
     }
   };
 
@@ -124,12 +404,21 @@
     return inside;
   }
 
+  function pointInEllipse(x, y, cx, cy, rx, ry) {
+    const dx = (x - cx) / rx;
+    const dy = (y - cy) / ry;
+    return (dx * dx + dy * dy) <= 1.0;
+  }
+
   function mapArucoModelToProfile(modelName) {
     if (!modelName) return null;
     const upper = String(modelName).toUpperCase();
     if (upper.includes('IPSC')) return 'IPSC';
     if (upper.includes('IDPA')) return 'IDPA';
     if (upper.includes('B-27') || upper.includes('B27')) return 'B27';
+    if (upper.includes('OLIMPICO') || upper.includes('OLÍMPICO')) return 'OLIMPICO_360';
+    if (upper.includes('4 CORES') || upper.includes('CORES')) return 'CORES_360';
+    if (upper.includes('SILHUETA')) return 'SILHUETA_360';
     if (upper.includes('A4') || upper.includes('CONTROLE') || upper.includes('HOSTAGE')) return 'VIRTU_A4';
     return null;
   }
@@ -138,19 +427,25 @@
     if (analyticsState.profileOverride && analyticsState.profileOverride !== 'AUTO') {
       return analyticsState.profileOverride;
     }
-    return analyticsState.detectedProfile || 'VIRTU_A4';
+    return analyticsState.detectedProfile || 'OLIMPICO_360';
   }
 
   function getProfileLabel(profile) {
     switch (profile) {
-      case 'IPSC': return 'IPSC CLÁSSICO (A/C/D)';
-      case 'IDPA': return 'IDPA DEFESA (A/C/D)';
-      case 'B27': return 'SILHUETA B-27 (X..6)';
-      default: return 'ALVO VIRTU A4 (X..5)';
+      case 'OLIMPICO_360': return 'Alvo Olímpico (10..1)';
+      case 'CORES_360': return 'Alvo 4 Cores (Y/G/R/B)';
+      case 'SILHUETA_360': return 'Alvo Silhueta SAT (5..1)';
+      case 'IPSC': return 'IPSC (A/C/D)';
+      case 'IDPA': return 'IDPA (A/C/D)';
+      case 'B27': return 'Silhueta B-27 (X..6)';
+      default: return 'Alvo Olímpico (10..1)';
     }
   }
 
   function getDefaultCenter(profile) {
+    if (profile === 'OLIMPICO_360') return { x: 300, y: 394.5 };
+    if (profile === 'CORES_360') return { x: 300, y: 399 };
+    if (profile === 'SILHUETA_360') return { x: 300, y: 365 };
     if (profile === 'B27') return { x: 300, y: 350 };
     if (profile === 'IPSC') return { x: 300, y: 390 };
     if (profile === 'IDPA') return { x: 300, y: 365 };
@@ -209,7 +504,7 @@
     let chosenProfile = arucoProfile || (analyticsState.profileOverride !== 'AUTO' ? analyticsState.profileOverride : null);
 
     if (contrast < 28) {
-      const profile = chosenProfile || 'VIRTU_A4';
+      const profile = chosenProfile || 'OLIMPICO_360';
       return {
         profile,
         label: getProfileLabel(profile),
@@ -243,7 +538,7 @@
     }
 
     if (darkCount < 25 || maxX <= minX + 20 || maxY <= minY + 20) {
-      const profile = chosenProfile || 'VIRTU_A4';
+      const profile = chosenProfile || 'OLIMPICO_360';
       return {
         profile,
         label: getProfileLabel(profile),
@@ -264,15 +559,16 @@
     const aspect = bh / bw;
 
     if (!chosenProfile) {
-      chosenProfile = aspect >= 1.32 ? 'IPSC' : 'VIRTU_A4';
+      chosenProfile = aspect >= 1.32 ? 'SILHUETA_360' : 'OLIMPICO_360';
     }
 
     const areaPct = Number(((bw * bh) / (w * h) * 100).toFixed(1));
     const confidence = Number(Math.min(0.99, 0.55 + Math.min(contrast, 180) / 400).toFixed(2));
 
-    // Para alvo concêntrico, limita o desvio do centro ao núcleo para evitar ruído de sombra lateral
+    // Para alvo concêntrico A4/B27, limita o desvio do centro ao núcleo; nos alvos 360Virtu mantém o centro canônico ArUco
     const defCenter = getDefaultCenter(chosenProfile);
-    const useOpticalCenter = Math.hypot(cx - defCenter.x, cy - defCenter.y) <= 55;
+    const isFixedCanonical = chosenProfile === 'OLIMPICO_360' || chosenProfile === 'CORES_360' || chosenProfile === 'SILHUETA_360';
+    const useOpticalCenter = !isFixedCanonical && Math.hypot(cx - defCenter.x, cy - defCenter.y) <= 55;
     const finalCenter = useOpticalCenter ? { x: cx, y: cy } : defCenter;
 
     return {
@@ -310,6 +606,7 @@
       analyticsState.detectedProfile = result.profile;
       analyticsState.recognizedArea = result;
       updateRecognitionBadgeUI();
+      updateFourColorsBannerUI();
       return result;
     } catch (e) {
       return analyticsState.recognizedArea;
@@ -329,6 +626,65 @@
     const dy = y - center.y;
     const distPx = Math.hypot(dx, dy);
     const distMm = Number((distPx * ((MM_PER_PX_X + MM_PER_PX_Y) / 2)).toFixed(1));
+
+    if (profile === 'OLIMPICO_360') {
+      for (let i = 0; i < OLIMPICO_360_RINGS.length; i++) {
+        const ring = OLIMPICO_360_RINGS[i];
+        if (pointInEllipse(x, y, ring.cx, ring.cy, ring.rx, ring.ry)) {
+          const rDistPx = Math.hypot(x - ring.cx, y - ring.cy);
+          const rDistMm = Number((rDistPx * ((MM_PER_PX_X + MM_PER_PX_Y) / 2)).toFixed(1));
+          return {
+            zone: ring.zone,
+            points: ring.pts,
+            distPx: rDistPx,
+            distMm: rDistMm,
+            color: ZONE_COLORS[ring.zone] || '#4caf50',
+            profile
+          };
+        }
+      }
+      return { zone: 'M', points: 0, distPx, distMm, color: ZONE_COLORS.M, profile };
+    }
+
+    if (profile === 'CORES_360') {
+      for (let qIdx = 0; qIdx < CORES_360_QUADRANTS.length; qIdx++) {
+        const quad = CORES_360_QUADRANTS[qIdx];
+        for (let rIdx = 0; rIdx < quad.rings.length; rIdx++) {
+          const ring = quad.rings[rIdx];
+          if (pointInEllipse(x, y, ring.cx, ring.cy, ring.rx, ring.ry)) {
+            const qDistPx = Math.hypot(x - quad.cx, y - quad.cy);
+            const qDistMm = Number((qDistPx * ((MM_PER_PX_X + MM_PER_PX_Y) / 2)).toFixed(1));
+            const zone = `${quad.code}${ring.pts}`;
+            return {
+              zone,
+              hitColor: quad.code,
+              points: ring.pts,
+              distPx: qDistPx,
+              distMm: qDistMm,
+              color: ZONE_COLORS[zone] || quad.hex,
+              profile
+            };
+          }
+        }
+      }
+      return { zone: 'M', hitColor: null, points: 0, distPx, distMm, color: ZONE_COLORS.M, profile };
+    }
+
+    if (profile === 'SILHUETA_360') {
+      for (let i = 0; i < SILHUETA_360_POLYGONS.head.length; i++) {
+        const z = SILHUETA_360_POLYGONS.head[i];
+        if (pointInPolygon(x, y, z.poly)) {
+          return { zone: z.zone, region: 'head', points: z.pts, distPx, distMm, color: z.color, profile };
+        }
+      }
+      for (let i = 0; i < SILHUETA_360_POLYGONS.body.length; i++) {
+        const z = SILHUETA_360_POLYGONS.body[i];
+        if (pointInPolygon(x, y, z.poly)) {
+          return { zone: z.zone, region: 'body', points: z.pts, distPx, distMm, color: z.color, profile };
+        }
+      }
+      return { zone: 'M', region: null, points: 0, distPx, distMm, color: ZONE_COLORS.M, profile };
+    }
 
     if (profile === 'IPSC') {
       if (pointInPolygon(x, y, IPSC_POLYGONS.bodyA) || pointInPolygon(x, y, IPSC_POLYGONS.headA)) {
@@ -373,121 +729,259 @@
     return { zone: 'M', points: 0, distPx, distMm, color: ZONE_COLORS.M, profile };
   }
 
+  function getCanonicalTargetShapes(profile, center, area, palette) {
+    const shapes = [];
+    const addEllipse = (name, cx, cy, rx, ry, color, width, dash) => {
+      shapes.push({ name, kind: 'ellipse', cx, cy, rx, ry, color, width, dash: dash || 'solid' });
+    };
+    const addPoly = (name, pts, color, width, dash) => {
+      shapes.push({ name, kind: 'poly', pts, color, width, dash: dash || 'solid' });
+    };
+
+    if (profile === 'OLIMPICO_360') {
+      OLIMPICO_360_RINGS.forEach((ring, idx) => {
+        const col = idx <= 1 ? palette.accent : (idx <= 4 ? palette.cyan : palette.borderStrong);
+        addEllipse(`Anel ${ring.zone}`, ring.cx, ring.cy, ring.rx, ring.ry, col, idx === 1 ? 2 : 1.2, idx === 0 ? 'solid' : 'dashed');
+      });
+    } else if (profile === 'CORES_360') {
+      CORES_360_QUADRANTS.forEach((quad) => {
+        quad.rings.forEach((ring, idx) => {
+          addEllipse(`${quad.label} ${ring.pts}`, ring.cx, ring.cy, ring.rx, ring.ry, quad.hex, idx === 0 ? 2 : 1.4, idx === 0 ? 'solid' : 'dashed');
+        });
+      });
+    } else if (profile === 'SILHUETA_360') {
+      SILHUETA_360_POLYGONS.body.slice().reverse().forEach((z) => {
+        const col = z.pts === 5 ? palette.accent : (z.pts >= 3 ? palette.cyan : palette.borderStrong);
+        addPoly(`Corpo ${z.zone}`, z.poly, col, z.pts === 5 ? 2 : 1.4, z.pts >= 4 ? 'solid' : 'dashed');
+      });
+      SILHUETA_360_POLYGONS.head.slice().reverse().forEach((z) => {
+        const col = z.pts === 5 ? palette.accent : palette.cyan;
+        addPoly(`Cabeça ${z.zone}`, z.poly, col, z.pts === 5 ? 2 : 1.3, z.pts === 5 ? 'solid' : 'dashed');
+      });
+    } else if (profile === 'IPSC') {
+      addPoly('IPSC D', IPSC_POLYGONS.bodyD, palette.borderStrong, 1.6, 'dashed');
+      addPoly('IPSC C', IPSC_POLYGONS.bodyC, palette.cyan, 1.6, 'dashed');
+      addPoly('IPSC A', IPSC_POLYGONS.bodyA, palette.accent, 2, 'solid');
+      addPoly('Cabeça D', IPSC_POLYGONS.headD, palette.borderStrong, 1.4, 'dashed');
+      addPoly('Cabeça A', IPSC_POLYGONS.headA, palette.accent, 2, 'solid');
+    } else if (profile === 'IDPA') {
+      addPoly('IDPA -3', IDPA_GEOM.bodyD, palette.borderStrong, 1.6, 'dashed');
+      addPoly('IDPA -1', IDPA_GEOM.bodyC, palette.cyan, 1.6, 'dashed');
+      addEllipse('IDPA -0', IDPA_GEOM.chestCircle.cx, IDPA_GEOM.chestCircle.cy, IDPA_GEOM.chestCircle.r, IDPA_GEOM.chestCircle.r, palette.accent, 2, 'solid');
+      addPoly('Cabeça -0', IDPA_GEOM.headA, palette.accent, 2, 'solid');
+    } else {
+      const rings = profile === 'B27' ? CONCENTRIC_B27_RINGS : CONCENTRIC_A4_RINGS;
+      rings.forEach((ring, idx) => {
+        const col = idx <= 1 ? palette.accent : (idx <= 3 ? palette.cyan : palette.borderStrong);
+        addEllipse(`Anel ${ring.zone}`, center.x, center.y, ring.r, ring.r, col, idx === 1 ? 2 : 1.3, idx === 0 ? 'solid' : 'dashed');
+      });
+    }
+
+    if (area && area.bbox) {
+      const b = area.bbox;
+      addPoly('Área Reconhecida', [
+        [b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]
+      ], palette.borderStrong, 1.2, 'dotted');
+    }
+
+    return shapes;
+  }
+
+  function drawCanonicalShapesOnCanvas(ctx, shapes) {
+    shapes.forEach((s) => {
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = s.width;
+      ctx.setLineDash(s.dash === 'dashed' ? [4, 4] : (s.dash === 'dotted' ? [2, 3] : []));
+      if (s.kind === 'ellipse') {
+        ctx.beginPath();
+        ctx.ellipse(s.cx, s.cy, s.rx, s.ry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (s.kind === 'poly' && s.pts && s.pts.length >= 3) {
+        ctx.beginPath();
+        ctx.moveTo(s.pts[0][0], s.pts[0][1]);
+        for (let i = 1; i < s.pts.length; i++) {
+          ctx.lineTo(s.pts[i][0], s.pts[i][1]);
+        }
+        ctx.closePath();
+        ctx.stroke();
+      }
+    });
+    ctx.setLineDash([]);
+  }
+
   /**
-   * Desenha a área útil reconhecida e contornos das zonas sobre o canvas 600x800 do alvo.
+   * Desenha números grandes (1=Amarelo, 2=Verde, 3=Vermelho, 4=Azul) sobre os quadrantes
+   * do Alvo 4 Cores quando o Modo Daltônico (Cartilha PF pág. 20) estiver ativo.
+   */
+  function drawExamColorblindOverlay(ctx, width, height) {
+    if (!ctx || !analyticsState.exam.colorblindMode) return;
+    if (getActiveProfile() !== 'CORES_360') return;
+    const w = width || TARGET_W;
+    const h = height || TARGET_H;
+    const palette = getChartPalette();
+
+    ctx.save();
+    if (w !== TARGET_W || h !== TARGET_H) {
+      ctx.scale(w / TARGET_W, h / TARGET_H);
+    }
+    CORES_360_QUADRANTS.forEach((quad) => {
+      const meta = FOUR_COLORS_META[quad.code];
+      if (!meta) return;
+      ctx.beginPath();
+      ctx.arc(quad.cx, quad.cy, 22, 0, Math.PI * 2);
+      ctx.fillStyle = palette.isDark ? 'rgba(23, 24, 33, 0.78)' : 'rgba(255, 255, 255, 0.85)';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = quad.hex;
+      ctx.stroke();
+
+      ctx.fillStyle = palette.textStrong;
+      ctx.font = `700 22px ${CHART_FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(meta.numLabel, quad.cx, quad.cy + 1);
+    });
+    ctx.restore();
+  }
+
+  /**
+   * Desenha a área útil reconhecida e contornos das zonas sobre o canvas 600x800 do alvo
+   * usando exatamente a mesma geometria e paleta do Mapa do Alvo em Estatísticas.
    */
   function drawTargetZonesOverlay(ctx, width, height) {
-    if (!ctx || !analyticsState.showZonesOverlay) return;
+    if (!ctx) return;
+    const showZones = !!analyticsState.showZonesOverlay;
+    const showColorblind = !!analyticsState.exam.colorblindMode && getActiveProfile() === 'CORES_360';
+    if (!showZones && !showColorblind) return;
+
     const w = width || TARGET_W;
     const h = height || TARGET_H;
     const profile = getActiveProfile();
     const area = analyticsState.recognizedArea;
     const center = (area && area.profile === profile) ? area.center : getDefaultCenter(profile);
+    const palette = getChartPalette();
+
+    if (showZones) {
+      const shapes = getCanonicalTargetShapes(profile, center, area, palette);
+      ctx.save();
+      if (w !== TARGET_W || h !== TARGET_H) {
+        ctx.scale(w / TARGET_W, h / TARGET_H);
+      }
+      drawCanonicalShapesOnCanvas(ctx, shapes);
+      ctx.restore();
+    }
+    if (showColorblind) {
+      drawExamColorblindOverlay(ctx, w, h);
+    }
+  }
+
+  /**
+   * Desenha o alvo completo no canvas 600x800 da Aba Alvo de forma idêntica ao Mapa do Alvo.
+   */
+  function drawCanonicalTarget(ctx, width, height, options = {}) {
+    if (!ctx) return;
+    const w = width || TARGET_W;
+    const h = height || TARGET_H;
+    const profile = getActiveProfile();
+    const area = analyticsState.recognizedArea;
+    const center = (area && area.profile === profile) ? area.center : getDefaultCenter(profile);
+    const palette = getChartPalette();
+    const shapes = getCanonicalTargetShapes(profile, center, area, palette);
 
     ctx.save();
-
-    // 1. Moldura técnica da área reconhecida (cantoneiras verdes 2px)
-    if (area && area.bbox) {
-      const b = area.bbox;
-      const bracket = 18;
-      ctx.strokeStyle = '#4caf50';
-      ctx.lineWidth = 2;
-
-      ctx.beginPath();
-      ctx.moveTo(b.x, b.y + bracket); ctx.lineTo(b.x, b.y); ctx.lineTo(b.x + bracket, b.y);
-      ctx.moveTo(b.x + b.w - bracket, b.y); ctx.lineTo(b.x + b.w, b.y); ctx.lineTo(b.x + b.w, b.y + bracket);
-      ctx.moveTo(b.x + b.w, b.y + b.h - bracket); ctx.lineTo(b.x + b.w, b.y + b.h); ctx.lineTo(b.x + b.w - bracket, b.y + b.h);
-      ctx.moveTo(b.x + bracket, b.y + b.h); ctx.lineTo(b.x, b.y + b.h); ctx.lineTo(b.x, b.y + b.h - bracket);
-      ctx.stroke();
+    if (w !== TARGET_W || h !== TARGET_H) {
+      ctx.scale(w / TARGET_W, h / TARGET_H);
     }
 
-    // 2. Zonas do perfil ativo
-    if (profile === 'IPSC') {
-      drawPolygonPath(ctx, IPSC_POLYGONS.bodyD, '#f59e0b', 2, [5, 4]);
-      drawPolygonPath(ctx, IPSC_POLYGONS.headD, '#f59e0b', 2, [5, 4]);
-      drawPolygonPath(ctx, IPSC_POLYGONS.bodyC, '#2563eb', 2, [4, 4]);
-      drawPolygonPath(ctx, IPSC_POLYGONS.bodyA, '#4caf50', 2.2, []);
-      drawPolygonPath(ctx, IPSC_POLYGONS.headA, '#4caf50', 2, []);
-      drawZoneLabel(ctx, 300, 390, 'A', '#4caf50');
-      drawZoneLabel(ctx, 418, 420, 'C', '#2563eb');
-      drawZoneLabel(ctx, 468, 420, 'D', '#f59e0b');
-    } else if (profile === 'IDPA') {
-      drawPolygonPath(ctx, IDPA_GEOM.bodyD, '#f59e0b', 2, [5, 4]);
-      drawPolygonPath(ctx, IDPA_GEOM.headOuter, '#f59e0b', 2, [5, 4]);
-      drawPolygonPath(ctx, IDPA_GEOM.bodyC, '#2563eb', 2, [4, 4]);
-      drawPolygonPath(ctx, IDPA_GEOM.headA, '#4caf50', 2, []);
-      ctx.strokeStyle = '#4caf50';
-      ctx.lineWidth = 2.2;
+    if (options.drawBackground !== false) {
+      ctx.fillStyle = palette.isDark ? '#171821' : '#F8F8F8';
+      ctx.fillRect(0, 0, TARGET_W, TARGET_H);
+    }
+
+    if (options.drawGrid !== false) {
+      ctx.strokeStyle = palette.splitLine;
+      ctx.lineWidth = 1;
       ctx.setLineDash([]);
-      ctx.beginPath();
-      ctx.arc(IDPA_GEOM.chestCircle.cx, IDPA_GEOM.chestCircle.cy, IDPA_GEOM.chestCircle.r, 0, Math.PI * 2);
-      ctx.stroke();
-      drawZoneLabel(ctx, IDPA_GEOM.chestCircle.cx, IDPA_GEOM.chestCircle.cy, '-0 (A)', '#4caf50');
-    } else {
-      const rings = profile === 'B27' ? CONCENTRIC_B27_RINGS : CONCENTRIC_A4_RINGS;
-      rings.forEach((ring, idx) => {
-        ctx.strokeStyle = idx <= 1 ? '#4caf50' : (idx <= 3 ? '#2563eb' : '#f59e0b');
-        ctx.lineWidth = idx === 1 ? 2 : 1.5;
-        ctx.setLineDash(idx === 0 ? [] : [4, 4]);
+      for (let x = 0; x <= TARGET_W; x += 100) {
         ctx.beginPath();
-        ctx.arc(center.x, center.y, ring.r, 0, Math.PI * 2);
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, TARGET_H);
         ctx.stroke();
+      }
+      for (let y = 0; y <= TARGET_H; y += 100) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(TARGET_W, y);
+        ctx.stroke();
+      }
+    }
 
-        if (ring.r >= 38) {
-          ctx.setLineDash([]);
-          ctx.font = 'bold 11px "Segoe UI", Roboto, Arial, sans-serif';
-          ctx.fillStyle = ctx.strokeStyle;
-          ctx.textAlign = 'center';
-          ctx.fillText(ring.zone, center.x, center.y - ring.r + 13);
-        }
-      });
-      // Centro X
-      ctx.setLineDash([]);
-      ctx.strokeStyle = '#4caf50';
-      ctx.lineWidth = 2;
+    drawCanonicalShapesOnCanvas(ctx, shapes);
+    ctx.restore();
+    drawExamColorblindOverlay(ctx, w, h);
+  }
+
+  /**
+   * Desenha os impactos e o centro médio (MPI) no canvas com o mesmo estilo visual do Mapa do Alvo.
+   */
+  function drawCanonicalShotsAndMpi(ctx, shots, now = (typeof performance !== 'undefined' ? performance.now() : Date.now())) {
+    if (!ctx || !Array.isArray(shots) || shots.length === 0) return;
+    const profile = getActiveProfile();
+    const palette = getChartPalette();
+
+    ctx.save();
+    shots.forEach((s, idx) => {
+      const shotNum = idx + 1;
+      const isRecent = (now - (s.timestamp || now)) < 2000;
+      const isPenalty = s.zone === 'ERR' || s.zone === 'PÓS' || s.zone === 'POS';
+      const fillCol = isPenalty
+        ? (ZONE_COLORS[s.zone] || palette.coral)
+        : (profile === 'CORES_360' ? (ZONE_COLORS[s.zone] || palette.accent) : palette.accent);
+      const textCol = (profile === 'CORES_360' || isPenalty) ? '#171821' : palette.impactText;
+
+      if (isRecent) {
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, 10, 0, Math.PI * 2);
+        ctx.strokeStyle = fillCol;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+
       ctx.beginPath();
-      ctx.moveTo(center.x - 10, center.y); ctx.lineTo(center.x + 10, center.y);
-      ctx.moveTo(center.x, center.y - 10); ctx.lineTo(center.x, center.y + 10);
+      ctx.arc(s.x, s.y, 7, 0, Math.PI * 2);
+      ctx.fillStyle = fillCol;
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = palette.bg;
+      ctx.stroke();
+
+      ctx.fillStyle = textCol;
+      ctx.font = `700 9px ${CHART_FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(shotNum), s.x, s.y + 0.5);
+    });
+
+    if (shots.length >= 2) {
+      let cx = 0;
+      let cy = 0;
+      shots.forEach((s) => { cx += s.x; cy += s.y; });
+      const mx = cx / shots.length;
+      const my = cy / shots.length;
+      const r = 6;
+      ctx.beginPath();
+      ctx.moveTo(mx, my - r);
+      ctx.lineTo(mx + r, my);
+      ctx.lineTo(mx, my + r);
+      ctx.lineTo(mx - r, my);
+      ctx.closePath();
+      ctx.fillStyle = palette.amber;
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = palette.bg;
       ctx.stroke();
     }
-
-    // 3. Faixa compacta no rodapé do alvo (não sobrepõe área da câmera)
-    ctx.setLineDash([]);
-    ctx.fillStyle = 'rgba(22, 28, 36, 0.85)';
-    ctx.fillRect(12, h - 34, w - 24, 24);
-    ctx.strokeStyle = '#4caf50';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(12, h - 34, w - 24, 24);
-
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = 'bold 11px "Segoe UI", Roboto, Arial, sans-serif';
-    ctx.textAlign = 'left';
-    const areaTxt = area ? `${area.label} | ÁREA ${area.areaPct}% (${area.widthMm}x${area.heightMm}mm)` : getProfileLabel(profile);
-    ctx.fillText(areaTxt, 20, h - 18);
-
     ctx.restore();
-  }
-
-  function drawPolygonPath(ctx, pts, color, width, dash) {
-    if (!pts || pts.length < 3) return;
-    ctx.strokeStyle = color;
-    ctx.lineWidth = width;
-    ctx.setLineDash(dash || []);
-    ctx.beginPath();
-    ctx.moveTo(pts[0][0], pts[0][1]);
-    for (let i = 1; i < pts.length; i++) {
-      ctx.lineTo(pts[i][0], pts[i][1]);
-    }
-    ctx.closePath();
-    ctx.stroke();
-  }
-
-  function drawZoneLabel(ctx, x, y, text, color) {
-    ctx.setLineDash([]);
-    ctx.font = 'bold 13px "Segoe UI", Roboto, Arial, sans-serif';
-    ctx.fillStyle = color;
-    ctx.textAlign = 'center';
-    ctx.fillText(text, x, y + 4);
   }
 
   // ==================== GESTÃO DE RODADAS & CRONÔMETRO ====================
@@ -547,12 +1041,32 @@
         lastRef.x === c.lastX &&
         lastRef.y === c.lastY &&
         lastRef.points === c.lastPoints &&
+        lastRef.penaltyPoints === c.lastPenaltyPoints &&
         lastRef.zone === c.lastZone &&
         lastRef.totalTime === c.lastTotalTime
       ))
     ) {
       return c;
     }
+
+    const extractShotMetrics = (s) => {
+      const zone = s.zone || 'M';
+      const pts = typeof s.points === 'number' ? s.points : 0;
+      const explicitPen = typeof s.penaltyPoints === 'number' ? s.penaltyPoints : (pts < 0 ? Math.abs(pts) : 0);
+      const gross = pts > 0 ? pts : 0;
+      const splitVal = Number(s.split);
+      return {
+        zone,
+        pts,
+        gross,
+        penalty: explicitPen,
+        isWrongColor: zone === 'ERR' || s.penaltyReason === 'COR_ERRADA',
+        isPostTime: zone === 'PÓS' || zone === 'POS' || s.penaltyReason === 'POS_TEMPO' || !!s.isPostTime,
+        isMiss: zone === 'M',
+        validSplit: Number.isFinite(splitVal) && splitVal > 0 ? splitVal : 0,
+        hasSplit: Number.isFinite(splitVal) && splitVal > 0 ? 1 : 0
+      };
+    };
 
     // 2. Atualizacao Incremental O(S) quando apenas 1 novo disparo foi adicionado via push()
     if (
@@ -564,11 +1078,17 @@
       firstRef === c.firstShotRef &&
       shots[c.length - 1] === c.lastShotRef
     ) {
-      const zone = lastRef.zone || 'M';
-      const pts = typeof lastRef.points === 'number' ? lastRef.points : 0;
-      const totalPoints = c.totalPoints + pts;
+      const m = extractShotMetrics(lastRef);
+      const totalPoints = c.totalPoints + m.pts;
+      const grossPoints = c.grossPoints + m.gross;
+      const penaltyPoints = c.penaltyPoints + m.penalty;
+      const wrongColorCount = c.wrongColorCount + (m.isWrongColor ? 1 : 0);
+      const postTimeCount = c.postTimeCount + (m.isPostTime ? 1 : 0);
+      const missCount = c.missCount + (m.isMiss ? 1 : 0);
+      const splitSum = c.splitSum + m.validSplit;
+      const splitCount = c.splitCount + m.hasSplit;
       const zoneCounts = Object.assign({}, c.zoneCounts);
-      zoneCounts[zone] = (zoneCounts[zone] || 0) + 1;
+      zoneCounts[m.zone] = (zoneCounts[m.zone] || 0) + 1;
 
       const sumX = c.sumX + lastRef.x;
       const sumY = c.sumY + lastRef.y;
@@ -593,9 +1113,17 @@
         lastX: lastRef.x,
         lastY: lastRef.y,
         lastPoints: lastRef.points,
+        lastPenaltyPoints: lastRef.penaltyPoints,
         lastZone: lastRef.zone,
         lastTotalTime: lastRef.totalTime,
         totalPoints,
+        grossPoints,
+        penaltyPoints,
+        wrongColorCount,
+        postTimeCount,
+        missCount,
+        splitSum,
+        splitCount,
         zoneCounts,
         sumX,
         sumY,
@@ -610,16 +1138,29 @@
 
     // 3. Computacao completa (cold start, reset ou troca de array/perfil)
     let totalPoints = 0;
+    let grossPoints = 0;
+    let penaltyPoints = 0;
+    let wrongColorCount = 0;
+    let postTimeCount = 0;
+    let missCount = 0;
+    let splitSum = 0;
+    let splitCount = 0;
     const zoneCounts = {};
     let sumX = 0;
     let sumY = 0;
 
     for (let i = 0; i < len; i++) {
       const s = shots[i];
-      const zone = s.zone || 'M';
-      const pts = typeof s.points === 'number' ? s.points : 0;
-      totalPoints += pts;
-      zoneCounts[zone] = (zoneCounts[zone] || 0) + 1;
+      const m = extractShotMetrics(s);
+      totalPoints += m.pts;
+      grossPoints += m.gross;
+      penaltyPoints += m.penalty;
+      if (m.isWrongColor) wrongColorCount += 1;
+      if (m.isPostTime) postTimeCount += 1;
+      if (m.isMiss) missCount += 1;
+      splitSum += m.validSplit;
+      splitCount += m.hasSplit;
+      zoneCounts[m.zone] = (zoneCounts[m.zone] || 0) + 1;
       sumX += s.x;
       sumY += s.y;
     }
@@ -651,9 +1192,17 @@
       lastX: lastRef ? lastRef.x : null,
       lastY: lastRef ? lastRef.y : null,
       lastPoints: lastRef ? lastRef.points : null,
+      lastPenaltyPoints: lastRef ? lastRef.penaltyPoints : null,
       lastZone: lastRef ? lastRef.zone : null,
       lastTotalTime: lastRef ? lastRef.totalTime : null,
       totalPoints,
+      grossPoints,
+      penaltyPoints,
+      wrongColorCount,
+      postTimeCount,
+      missCount,
+      splitSum,
+      splitCount,
       zoneCounts,
       sumX,
       sumY,
@@ -671,22 +1220,49 @@
     const profile = getActiveProfile();
     const spatial = _computeSpatialSummary(list, profile);
 
-    const netPoints = Math.max(0, spatial.totalPoints);
+    const grossPoints = spatial.grossPoints;
+    const penaltyPoints = spatial.penaltyPoints;
+    const netPoints = Math.max(0, grossPoints - penaltyPoints);
     const lastTotalTime = spatial.lastShotTotalTime !== null ? spatial.lastShotTotalTime : fallbackElapsed;
     const finalTime = Math.max(0, lastTotalTime > 0 ? lastTotalTime : fallbackElapsed);
     const hitFactor = finalTime > 0 ? netPoints / finalTime : (netPoints > 0 ? netPoints : 0);
 
-    const maxPossible = (profile === 'IPSC' || profile === 'IDPA') ? list.length * 5 : list.length * 10;
+    const isFiveMax = profile === 'IPSC' || profile === 'IDPA' || profile === 'CORES_360' || profile === 'SILHUETA_360';
+    const maxPossible = isFiveMax ? list.length * 5 : list.length * 10;
     const accuracyPct = maxPossible > 0 ? Math.max(0, Math.min(100, (netPoints / maxPossible) * 100)) : 0;
+
+    const stage = getCurrentExamStage();
+    const stageMaxPoints = stage && stage.profile === profile ? stage.maxPoints : maxPossible;
+    const stageAccuracyPct = stageMaxPoints > 0 ? Math.max(0, Math.min(100, (netPoints / stageMaxPoints) * 100)) : 0;
+    const avgPointsPerShot = list.length > 0 ? netPoints / list.length : 0;
+    const avgSplit = spatial.splitCount > 0 ? spatial.splitSum / spatial.splitCount : 0;
+    const colorCompliancePct = (profile === 'CORES_360' && list.length > 0)
+      ? Math.max(0, Math.min(100, ((list.length - spatial.wrongColorCount) / list.length) * 100))
+      : 100;
+    const approved = stage
+      ? (!analyticsState.exam.disqualified && netPoints >= stage.passPoints)
+      : (accuracyPct >= EXAM_PASS_THRESHOLD_PCT);
 
     return {
       profile,
       shotCount: list.length,
       points: netPoints,
+      grossPoints,
+      penaltyPoints,
+      netPoints,
       rawPoints: spatial.totalPoints,
       time: Number(finalTime.toFixed(2)),
       hitFactor: Number(hitFactor.toFixed(2)),
       accuracyPct: Number(accuracyPct.toFixed(1)),
+      stageMaxPoints,
+      stageAccuracyPct: Number(stageAccuracyPct.toFixed(1)),
+      avgPointsPerShot: Number(avgPointsPerShot.toFixed(2)),
+      avgSplit: Number(avgSplit.toFixed(2)),
+      colorCompliancePct: Number(colorCompliancePct.toFixed(1)),
+      wrongColorCount: spatial.wrongColorCount,
+      postTimeCount: spatial.postTimeCount,
+      missCount: spatial.missCount,
+      approved,
       extremeSpread: Number(spatial.extremeSpread.toFixed(1)),
       meanRadius: Number(spatial.meanRadius.toFixed(1)),
       zoneCounts: Object.assign({}, spatial.zoneCounts),
@@ -694,57 +1270,1262 @@
     };
   }
 
+  function atualizarBotaoStart(roundState) {
+    if (typeof document === 'undefined') return;
+    const btnMaster = document.getElementById('btn-master-start');
+    if (!btnMaster) return;
+    btnMaster.classList.remove('state-start', 'state-prepare', 'state-stop');
+    if (roundState === 'preparing') {
+      btnMaster.innerText = 'AGUARDE';
+      btnMaster.classList.add('state-prepare');
+    } else if (roundState === 'running') {
+      btnMaster.innerText = 'STOP';
+      btnMaster.classList.add('state-stop');
+    } else {
+      btnMaster.innerText = 'START';
+      btnMaster.classList.add('state-start');
+    }
+  }
+
+  function updateExamControlsUI() {
+    if (typeof document === 'undefined') return;
+    const exam = analyticsState.exam;
+    const modeDef = EXAM_MODES[exam.mode] || EXAM_MODES.TREINO_LIVRE;
+    const stage = getCurrentExamStage();
+    const examEval = evaluateExamStatus();
+
+    const modeSel = document.getElementById('exam-mode-select');
+    if (modeSel && modeSel.value !== exam.mode) {
+      modeSel.value = exam.mode;
+    }
+
+    const profileSel = document.getElementById('target-profile-select');
+    if (profileSel) {
+      profileSel.disabled = !!modeDef.isExam;
+      if (modeDef.isExam && stage) {
+        profileSel.value = stage.profile;
+      }
+    }
+
+    const statusChip = document.getElementById('exam-status-chip');
+    if (statusChip) {
+      statusChip.classList.remove('status-pass', 'status-fail', 'status-warn');
+      if (examEval.status === 'APTO' || examEval.status === 'META_ATINGIDA') {
+        statusChip.textContent = examEval.status === 'APTO' ? 'APTO' : 'META >= 60%';
+        statusChip.classList.add('status-pass');
+      } else if (examEval.status === 'INAPTO' || examEval.status === 'ELIMINADO') {
+        statusChip.textContent = examEval.status;
+        statusChip.classList.add('status-fail');
+      } else if (exam.seriesPausedForPane) {
+        statusChip.textContent = 'PANE PAUSADA';
+        statusChip.classList.add('status-warn');
+      } else if (modeDef.isExam) {
+        statusChip.textContent = 'EM ANDAMENTO';
+        statusChip.classList.add('status-warn');
+      } else {
+        statusChip.textContent = 'TREINO LIVRE';
+      }
+    }
+
+    const stageBar = document.getElementById('exam-stage-bar');
+    if (stageBar) {
+      if (!modeDef.isExam) {
+        stageBar.hidden = true;
+        stageBar.innerHTML = '';
+      } else {
+        stageBar.hidden = false;
+        stageBar.innerHTML = examEval.stages.map((st, idx) => {
+          const isActive = idx === exam.stageIndex;
+          const cls = st.completed
+            ? (st.approved ? 'is-pass' : 'is-fail')
+            : (isActive ? 'is-active' : '');
+          const stateText = st.completed
+            ? `${st.netPoints}/${st.maxPoints} ${st.approved ? 'APTO' : 'INAPTO'}`
+            : (isActive ? `${st.shotCount}/${st.expectedShots} tiros` : 'Pendente');
+          return `<button type="button" class="exam-stage-pill ${cls}" data-stage-idx="${idx}">` +
+            `<span>${idx + 1}. ${st.shortLabel}</span>` +
+            `<strong>${stateText}</strong>` +
+          `</button>`;
+        }).join('');
+      }
+    }
+
+    const splitField = document.getElementById('silhueta-split-field');
+    const splitSel = document.getElementById('silhueta-split-select');
+    if (splitField) {
+      splitField.hidden = !(stage && stage.supportsSplitToggle);
+    }
+    if (splitSel) {
+      splitSel.value = exam.silhuetaSplitMode;
+      splitSel.disabled = analyticsState.roundState === 'running';
+    }
+
+    const chkColorblind = document.getElementById('chk-colorblind-mode');
+    if (chkColorblind) {
+      chkColorblind.checked = !!exam.colorblindMode;
+    }
+
+    const btnNextStage = document.getElementById('btn-next-stage');
+    if (btnNextStage) {
+      const hasNext = !!(modeDef.isExam && exam.stageIndex < modeDef.stages.length - 1);
+      btnNextStage.hidden = !hasNext || exam.disqualified;
+    }
+
+    const btnPane = document.getElementById('btn-register-pane');
+    if (btnPane) {
+      const canPane = !exam.disqualified && (modeDef.isExam || getActiveProfile() === 'CORES_360');
+      btnPane.hidden = !canPane;
+    }
+
+    const btnElim = document.getElementById('btn-eliminate-safety');
+    if (btnElim) {
+      btnElim.hidden = !modeDef.isExam || exam.disqualified;
+    }
+
+    const completeBanner = document.getElementById('exam-complete-banner');
+    const completeText = document.getElementById('exam-complete-text');
+    if (completeBanner) {
+      const isFinishedExam = !!(
+        modeDef.isExam &&
+        (examEval.status === 'APTO' || examEval.status === 'INAPTO' || examEval.status === 'ELIMINADO')
+      );
+      completeBanner.hidden = !isFinishedExam;
+      if (isFinishedExam && completeText) {
+        completeText.textContent = examEval.disqualified
+          ? `Prova encerrada: ELIMINADO (${examEval.reason || 'Segurança'}).`
+          : `Prova concluída: ${examEval.status} · ${examEval.netPoints}/${examEval.maxPoints} pts (${examEval.accuracyPct.toFixed(1)}%).`;
+      }
+    }
+  }
+
+  function updateStatsPanelUI() {
+    if (typeof document === 'undefined') return;
+    const summary = computeRoundSummary(analyticsState.currentShots, analyticsState.elapsedSeconds);
+    const stage = getCurrentExamStage();
+    const examEval = evaluateExamStatus();
+    const pct = stage ? summary.stageAccuracyPct : summary.accuracyPct;
+
+    const verdictTitle = document.getElementById('stats-verdict-title');
+    if (verdictTitle) {
+      verdictTitle.textContent = examEval.isExam ? `Veredito · ${examEval.modeLabel}` : 'Veredito & Progresso';
+    }
+
+    const verdictBadge = document.getElementById('stats-verdict-badge');
+    if (verdictBadge) {
+      verdictBadge.classList.remove('status-pass', 'status-fail', 'status-warn');
+      if (examEval.status === 'APTO' || examEval.status === 'META_ATINGIDA') {
+        verdictBadge.textContent = examEval.status === 'APTO' ? 'APTO' : 'META >= 60%';
+        verdictBadge.classList.add('status-pass');
+      } else if (examEval.status === 'INAPTO' || examEval.status === 'ELIMINADO') {
+        verdictBadge.textContent = examEval.status;
+        verdictBadge.classList.add('status-fail');
+      } else if (examEval.isExam) {
+        verdictBadge.textContent = 'EM ANDAMENTO';
+        verdictBadge.classList.add('status-warn');
+      } else {
+        verdictBadge.textContent = 'TREINO';
+      }
+    }
+
+    const verdictSub = document.getElementById('stats-verdict-sub');
+    if (verdictSub) {
+      if (examEval.disqualified) {
+        verdictSub.textContent = examEval.reason || 'Eliminado por infração de segurança.';
+      } else if (examEval.isExam) {
+        verdictSub.textContent = examEval.stages
+          .map(st => `${st.shortLabel}: ${st.netPoints}/${st.maxPoints} (${st.accuracyPct.toFixed(0)}%)`)
+          .join(' | ');
+      } else {
+        verdictSub.textContent = summary.shotCount > 0
+          ? `Aproveitamento atual: ${pct.toFixed(1)}% (referência >= 60%)`
+          : 'Referência de desempenho: >= 60% de aproveitamento';
+      }
+    }
+
+    const totalEl = document.getElementById('stat-total-shots');
+    if (totalEl) {
+      totalEl.textContent = stage ? `${summary.shotCount}/${stage.totalShots}` : String(summary.shotCount);
+    }
+
+    const accEl = document.getElementById('stat-accuracy-pct');
+    if (accEl) {
+      accEl.textContent = `${pct.toFixed(1)}%`;
+      accEl.style.color = summary.shotCount === 0
+        ? ''
+        : (pct >= EXAM_PASS_THRESHOLD_PCT ? 'var(--accent-green)' : 'var(--accent-coral)');
+    }
+
+    const penEl = document.getElementById('stat-penalties');
+    if (penEl) {
+      penEl.textContent = summary.penaltyPoints > 0 ? `-${summary.penaltyPoints} pts` : '0 pts';
+      penEl.style.color = summary.penaltyPoints > 0 ? 'var(--accent-coral)' : '';
+    }
+
+    const avgPtsEl = document.getElementById('stat-avg-pts');
+    if (avgPtsEl) {
+      avgPtsEl.textContent = summary.avgPointsPerShot.toFixed(2);
+    }
+
+    const splitEl = document.getElementById('stat-split-time');
+    if (splitEl) {
+      splitEl.textContent = summary.avgSplit > 0 ? `${summary.avgSplit.toFixed(2)} s` : '-- s';
+    }
+
+    const compLabel = document.getElementById('stat-color-compliance');
+    if (compLabel) {
+      compLabel.textContent = (summary.profile === 'CORES_360' && summary.shotCount > 0)
+        ? `Split | Cor ${summary.colorCompliancePct.toFixed(0)}%`
+        : 'Split Médio';
+    }
+  }
+
   function updateRoundKpisUI() {
     if (typeof document === 'undefined') return;
     const summary = computeRoundSummary(analyticsState.currentShots, analyticsState.elapsedSeconds);
-    const displayTime = analyticsState.roundState === 'running'
-      ? analyticsState.elapsedSeconds
-      : (analyticsState.currentShots.length > 0 ? summary.time : analyticsState.elapsedSeconds);
+    const exam = analyticsState.exam;
+    const stage = getCurrentExamStage();
+    const isCountdown = !!(stage && exam.parTimeSec && exam.parTimeSec > 0);
+    const displayTime = isCountdown
+      ? (exam.remainingSeconds !== null ? exam.remainingSeconds : exam.parTimeSec)
+      : (analyticsState.roundState === 'running'
+        ? analyticsState.elapsedSeconds
+        : (analyticsState.currentShots.length > 0 ? summary.time : analyticsState.elapsedSeconds));
 
     const setEl = (id, text) => {
       const el = document.getElementById(id);
       if (el) el.innerText = text;
     };
 
-    setEl('round-chrono', formatChrono(displayTime));
-    setEl('round-hf', summary.hitFactor.toFixed(2));
-    setEl('round-points', String(summary.points));
-    setEl('round-badge-num', `RODADA ${analyticsState.roundNumber}`);
-
-    const lastZoneEl = document.getElementById('round-last-zone');
-    if (lastZoneEl) {
-      lastZoneEl.innerText = summary.lastZone;
-      lastZoneEl.style.color = ZONE_COLORS[summary.lastZone] || '';
+    const chronoEl = document.getElementById('round-chrono');
+    if (chronoEl) {
+      chronoEl.innerText = formatChrono(displayTime);
+      const isDangerTime = isCountdown && analyticsState.roundState === 'running' && (displayTime <= 2.0 || exam.overtimeTriggered);
+      chronoEl.classList.toggle('is-danger', isDangerTime);
     }
-
-    const btnStart = document.getElementById('btn-start-round');
-    if (btnStart) {
+    setEl('round-chrono-label', isCountdown ? 'Tempo Restante' : 'Tempo da Série');
+    const chronoSub = document.getElementById('round-chrono-sub');
+    if (chronoSub) {
       if (analyticsState.roundState === 'preparing') {
-        btnStart.innerText = 'ATENÇÃO... (CANCELAR)';
-        btnStart.classList.remove('btn-primary-action');
-        btnStart.classList.add('btn-danger-action');
-      } else if (analyticsState.roundState === 'running') {
-        btnStart.innerText = 'PARAR RODADA';
-        btnStart.classList.remove('btn-primary-action');
-        btnStart.classList.add('btn-danger-action');
+        chronoSub.innerText = analyticsState.waitingForStability
+          ? 'Aguardando estabilização do aparelho...'
+          : 'Preparando sinal de início...';
+        chronoSub.className = 'kpi-sub kpi-amber';
+      } else if (exam.overtimeTriggered && exam.postTimeWindowOpen) {
+        chronoSub.innerText = 'PÓS-TEMPO (-5)';
+        chronoSub.className = 'kpi-sub kpi-coral';
+      } else if (isCountdown) {
+        chronoSub.innerText = `Limite: ${exam.parTimeSec}s / série`;
+        chronoSub.className = 'kpi-sub kpi-amber';
       } else {
-        btnStart.innerText = 'INICIAR RODADA';
-        btnStart.classList.remove('btn-danger-action');
-        btnStart.classList.add('btn-primary-action');
+        chronoSub.innerText = 'Cronômetro livre';
+        chronoSub.className = 'kpi-sub kpi-amber';
       }
     }
+
+    const pct = stage ? summary.stageAccuracyPct : summary.accuracyPct;
+    const accEl = document.getElementById('round-accuracy-pct');
+    if (accEl) {
+      accEl.innerText = `${pct.toFixed(1)}%`;
+      accEl.classList.toggle('is-danger', summary.shotCount > 0 && pct < EXAM_PASS_THRESHOLD_PCT);
+      accEl.classList.toggle('is-pass', summary.shotCount > 0 && pct >= EXAM_PASS_THRESHOLD_PCT);
+    }
+    const accSub = document.getElementById('round-accuracy-sub');
+    if (accSub) {
+      accSub.innerText = stage ? `Corte: >= ${stage.passPoints}/${stage.maxPoints} (60%)` : 'Meta: >= 60%';
+      accSub.className = (summary.shotCount > 0 && pct < EXAM_PASS_THRESHOLD_PCT)
+        ? 'kpi-sub kpi-coral'
+        : 'kpi-sub kpi-mint';
+    }
+
+    setEl('round-points', stage ? `${summary.points} / ${stage.maxPoints}` : String(summary.points));
+    const ptsSub = document.getElementById('round-points-sub');
+    if (ptsSub) {
+      if (summary.penaltyPoints > 0) {
+        ptsSub.innerText = `Penalidades: -${summary.penaltyPoints} pts`;
+        ptsSub.className = 'kpi-sub kpi-coral';
+      } else {
+        ptsSub.innerText = stage ? `Bruto: ${summary.grossPoints} pts` : 'Soma da rodada';
+        ptsSub.className = 'kpi-sub kpi-green';
+      }
+    }
+
+    if (stage) {
+      const cfg = getResolvedStageConfig(stage);
+      const serIdx = Math.min(cfg.seriesCount, exam.seriesIndex + 1);
+      setEl('round-badge-num', `${stage.shortLabel.toUpperCase()} · S${serIdx}/${cfg.seriesCount}`);
+    } else {
+      setEl('round-badge-num', `RODADA ${analyticsState.roundNumber}`);
+    }
+
+    const lastShot = analyticsState.currentShots.length > 0
+      ? analyticsState.currentShots[analyticsState.currentShots.length - 1]
+      : null;
+    const lastZoneEl = document.getElementById('round-last-zone');
+    if (lastZoneEl) {
+      if (lastShot) {
+        const ptsTag = lastShot.points > 0 ? `+${lastShot.points}` : String(lastShot.points);
+        lastZoneEl.innerText = `${lastShot.zone || '-'} (${ptsTag})`;
+      } else {
+        lastZoneEl.innerText = '-';
+      }
+      const isPenalty = summary.lastZone === 'ERR' || summary.lastZone === 'PÓS' || summary.lastZone === 'POS';
+      const isCores = summary.profile === 'CORES_360';
+      if (isPenalty) {
+        lastZoneEl.style.color = ZONE_COLORS.ERR;
+      } else if (isCores) {
+        lastZoneEl.style.color = ZONE_COLORS[summary.lastZone] || '';
+      } else {
+        const isTop = summary.lastZone === 'X' || summary.lastZone === '10' || summary.lastZone === 'C5' || summary.lastZone === 'T5';
+        lastZoneEl.style.color = isTop ? 'var(--accent-cta)' : '';
+      }
+    }
+    const statusSub = document.getElementById('round-status-sub');
+    if (statusSub) {
+      const examEval = evaluateExamStatus();
+      if (examEval.disqualified) {
+        statusSub.innerText = 'ELIMINADO';
+        statusSub.className = 'kpi-sub kpi-coral';
+      } else if (stage) {
+        const stagePassed = summary.points >= stage.passPoints;
+        statusSub.innerText = summary.shotCount === 0
+          ? 'Aguardando disparos'
+          : (stagePassed ? 'Etapa: APTO' : 'Etapa: ABAIXO 60%');
+        statusSub.className = (summary.shotCount > 0 && !stagePassed) ? 'kpi-sub kpi-coral' : 'kpi-sub kpi-cyan';
+      } else {
+        statusSub.innerText = summary.shotCount === 0
+          ? 'Impacto atual'
+          : (pct >= EXAM_PASS_THRESHOLD_PCT ? 'Acima da meta' : 'Abaixo de 60%');
+        statusSub.className = (summary.shotCount > 0 && pct < EXAM_PASS_THRESHOLD_PCT) ? 'kpi-sub kpi-coral' : 'kpi-sub kpi-cyan';
+      }
+    }
+
+    updateExamControlsUI();
+    updateStatsPanelUI();
+    atualizarBotaoStart(analyticsState.roundState);
   }
 
   function tickChrono() {
     if (analyticsState.roundState !== 'running') return;
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    analyticsState.elapsedSeconds = Math.max(0, (now - analyticsState.roundStartTimeMs) / 1000);
+    const exam = analyticsState.exam;
+    if (exam.seriesTimerActive && exam.seriesStartTimeMs > 0) {
+      const seriesElapsed = Math.max(0, (now - exam.seriesStartTimeMs) / 1000);
+      analyticsState.elapsedSeconds = exam.seriesElapsedAccumSec + seriesElapsed;
+      checkParTimeExpiration(now);
+    } else if (!exam.parTimeSec) {
+      analyticsState.elapsedSeconds = Math.max(0, (now - analyticsState.roundStartTimeMs) / 1000);
+    }
     updateRoundKpisUI();
     analyticsState.chronoRafId = requestAnimationFrame(tickChrono);
   }
 
+  // ==================== ROTINA TÁTICA 4 CORES (24 TIROS) ====================
+
+  function createFourColorsRoutine(rng = Math.random) {
+    const base = ['R', 'R', 'R', 'G', 'G', 'G', 'B', 'B', 'B', 'Y', 'Y', 'Y'];
+    for (let attempt = 0; attempt < 32; attempt++) {
+      const arr = base.slice();
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        const tmp = arr[i];
+        arr[i] = arr[j];
+        arr[j] = tmp;
+      }
+      const pairs = [];
+      let valid = true;
+      for (let i = 0; i < 12; i += 2) {
+        if (arr[i] === arr[i + 1]) {
+          valid = false;
+          break;
+        }
+        pairs.push([arr[i], arr[i + 1]]);
+      }
+      if (valid) return pairs;
+    }
+    return [
+      ['R', 'G'], ['B', 'Y'], ['R', 'B'],
+      ['G', 'Y'], ['R', 'Y'], ['G', 'B']
+    ];
+  }
+
+  function clearFourColorsTimers() {
+    const fc = analyticsState.fourColors;
+    while (fc.timers.length > 0) {
+      clearTimeout(fc.timers.pop());
+    }
+  }
+
+  function resetFourColorsState(preserveCompleted = false) {
+    clearFourColorsTimers();
+    const fc = analyticsState.fourColors;
+    if (preserveCompleted && fc.phase === 'completed') {
+      fc.active = false;
+      fc.lockedInput = false;
+      updateFourColorsBannerUI();
+      return;
+    }
+    fc.active = false;
+    fc.phase = 'idle';
+    fc.seriesPairs = [];
+    fc.seriesIndex = 0;
+    fc.shotInSeries = 0;
+    fc.shotNumber = 0;
+    fc.lockedInput = false;
+    fc.skipAudioTimers = false;
+    updateFourColorsBannerUI();
+  }
+
+  function speakColorFallback(text) {
+    try {
+      if (typeof window !== 'undefined' && window.speechSynthesis && typeof SpeechSynthesisUtterance !== 'undefined') {
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = 'pt-BR';
+        utter.rate = 1.05;
+        window.speechSynthesis.speak(utter);
+      }
+    } catch (_) {}
+  }
+
+  function announceColorPTBR(colorCode) {
+    const meta = FOUR_COLORS_META[colorCode];
+    if (!meta) return;
+    if (analyticsState.exam.colorblindMode) {
+      speakColorFallback(meta.numSpeech);
+      return;
+    }
+    try {
+      if (typeof Audio !== 'undefined') {
+        const cache = analyticsState.fourColors.audioCache;
+        let audio = cache[colorCode];
+        if (!audio) {
+          audio = new Audio(meta.audioSrc);
+          audio.preload = 'auto';
+          cache[colorCode] = audio;
+        }
+        audio.currentTime = 0;
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch(() => speakColorFallback(meta.speech));
+        }
+        return;
+      }
+    } catch (_) {}
+    speakColorFallback(meta.speech);
+  }
+
+  function getCurrentFourColorsTarget() {
+    const fc = analyticsState.fourColors;
+    if (!fc.active || fc.seriesIndex >= fc.seriesPairs.length) return null;
+    const pair = fc.seriesPairs[fc.seriesIndex];
+    if (!pair) return null;
+    return fc.shotInSeries < 2 ? pair[0] : pair[1];
+  }
+
+  function isInputBlocked() {
+    if (analyticsState.exam.disqualified || analyticsState.exam.seriesPausedForPane) return true;
+    return !!(analyticsState.fourColors.active && analyticsState.fourColors.lockedInput);
+  }
+
+  // ==================== MOTOR MULTI-ETAPA & CRONÔMETRO REGRESSIVO (PORTE PF) ====================
+
+  function clearExamTimers() {
+    const exam = analyticsState.exam;
+    if (exam.postTimeTimerId) {
+      if (typeof clearTimeout === 'function') clearTimeout(exam.postTimeTimerId);
+      exam.postTimeTimerId = null;
+    }
+  }
+
+  function getResolvedStageConfig(stage) {
+    if (!stage) return null;
+    if (stage.supportsSplitToggle) {
+      const is1x10 = analyticsState.exam.silhuetaSplitMode === '1x10';
+      return {
+        ...stage,
+        seriesCount: is1x10 ? 1 : 2,
+        shotsPerSeries: is1x10 ? 10 : 5,
+        parTimeSec: is1x10 ? 40 : 20,
+        splitMode: is1x10 ? '1x10' : '2x5'
+      };
+    }
+    return {
+      ...stage,
+      seriesCount: stage.seriesCount || 6,
+      shotsPerSeries: stage.shotsPerSeries || 4,
+      parTimeSec: stage.parTimeSec || 10,
+      splitMode: null
+    };
+  }
+
+  function getCurrentExamStage() {
+    const modeDef = EXAM_MODES[analyticsState.exam.mode];
+    if (!modeDef || !modeDef.isExam || !Array.isArray(modeDef.stages) || modeDef.stages.length === 0) {
+      return null;
+    }
+    const idx = Math.max(0, Math.min(modeDef.stages.length - 1, analyticsState.exam.stageIndex || 0));
+    return getResolvedStageConfig(modeDef.stages[idx]);
+  }
+
+  function syncExamStageRuntimeDefaults() {
+    const exam = analyticsState.exam;
+    const stage = getCurrentExamStage();
+    clearExamTimers();
+    exam.seriesTimerActive = false;
+    exam.overtimeTriggered = false;
+    exam.overtimeStartMs = 0;
+    exam.postTimeWindowOpen = false;
+    exam.seriesPausedForPane = false;
+    exam.pendingReplayShots = 0;
+    if (stage) {
+      exam.parTimeSec = stage.parTimeSec;
+      exam.remainingSeconds = stage.parTimeSec;
+      analyticsState.profileOverride = stage.profile;
+      analyticsState.recognizedArea.profile = stage.profile;
+      analyticsState.recognizedArea.label = getProfileLabel(stage.profile);
+    } else {
+      exam.parTimeSec = null;
+      exam.remainingSeconds = null;
+    }
+  }
+
+  function beginSeriesCountdown(nowMs) {
+    const exam = analyticsState.exam;
+    const now = typeof nowMs === 'number'
+      ? nowMs
+      : (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    clearExamTimers();
+    exam.seriesStartTimeMs = now;
+    exam.overtimeTriggered = false;
+    exam.overtimeStartMs = 0;
+    exam.postTimeWindowOpen = false;
+    if (exam.parTimeSec && exam.parTimeSec > 0) {
+      exam.seriesTimerActive = true;
+      exam.remainingSeconds = exam.parTimeSec;
+    } else {
+      exam.seriesTimerActive = false;
+      exam.remainingSeconds = null;
+    }
+  }
+
+  function checkParTimeExpiration(nowMs) {
+    const exam = analyticsState.exam;
+    if (!exam.seriesTimerActive || !exam.parTimeSec || exam.parTimeSec <= 0 || exam.overtimeTriggered) {
+      return false;
+    }
+    const now = typeof nowMs === 'number'
+      ? nowMs
+      : (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    const seriesElapsed = Math.max(0, (now - exam.seriesStartTimeMs) / 1000);
+    exam.remainingSeconds = Math.max(0, Number((exam.parTimeSec - seriesElapsed).toFixed(2)));
+    if (seriesElapsed >= exam.parTimeSec) {
+      exam.overtimeTriggered = true;
+      exam.overtimeStartMs = now;
+      exam.postTimeWindowOpen = true;
+      exam.remainingSeconds = 0;
+      playShotTimerBeep(950, 450);
+      clearExamTimers();
+      const windowMs = Math.round((exam.postTimeWindowSec || POST_TIME_CAPTURE_WINDOW_SEC) * 1000);
+      if (typeof setTimeout === 'function') {
+        exam.postTimeTimerId = setTimeout(() => {
+          exam.postTimeTimerId = null;
+          closePostTimeWindow();
+        }, windowMs);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function stopCurrentSeriesOnly() {
+    clearFourColorsTimers();
+    clearExamTimers();
+    if (analyticsState.prepareTimerId) {
+      clearTimeout(analyticsState.prepareTimerId);
+      analyticsState.prepareTimerId = null;
+    }
+    if (analyticsState.chronoRafId && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(analyticsState.chronoRafId);
+      analyticsState.chronoRafId = null;
+    }
+    if (analyticsState.roundState === 'running') {
+      playShotTimerBeep(1200, 140);
+    }
+    analyticsState.exam.seriesTimerActive = false;
+    analyticsState.roundState = 'stopped';
+    updateRoundKpisUI();
+    updateAllCharts();
+  }
+
+  function closePostTimeWindow() {
+    clearExamTimers();
+    const exam = analyticsState.exam;
+    if (!exam.postTimeWindowOpen) return false;
+    exam.postTimeWindowOpen = false;
+    exam.seriesTimerActive = false;
+
+    const stage = getCurrentExamStage();
+    exam.seriesElapsedAccumSec += Number(exam.parTimeSec) || 0;
+    analyticsState.elapsedSeconds = Math.max(analyticsState.elapsedSeconds, exam.seriesElapsedAccumSec);
+
+    if (analyticsState.roundState !== 'running') {
+      updateRoundKpisUI();
+      return true;
+    }
+
+    const fc = analyticsState.fourColors;
+    if (fc.active) {
+      if (fc.seriesIndex < fc.seriesPairs.length - 1) {
+        const nextIdx = fc.seriesIndex + 1;
+        exam.seriesIndex = nextIdx;
+        exam.seriesShotsCount = 0;
+        exam.overtimeTriggered = false;
+        exam.remainingSeconds = exam.parTimeSec;
+        if (fc.skipAudioTimers) {
+          startFourColorsSeries(nextIdx);
+        } else {
+          fc.phase = 'between_series';
+          fc.lockedInput = true;
+          updateFourColorsBannerUI();
+          const tId = setTimeout(() => {
+            if (fc.active) startFourColorsSeries(nextIdx);
+          }, 500);
+          fc.timers.push(tId);
+        }
+      } else {
+        fc.phase = 'completed';
+        fc.active = false;
+        fc.lockedInput = false;
+        updateFourColorsBannerUI();
+        finalizeCurrentStage({ completed: true });
+        stopCurrentRound();
+      }
+      updateRoundKpisUI();
+      return true;
+    }
+
+    if (stage) {
+      if (exam.seriesIndex < stage.seriesCount - 1) {
+        exam.seriesIndex += 1;
+        exam.seriesShotsCount = 0;
+        exam.overtimeTriggered = false;
+        exam.remainingSeconds = exam.parTimeSec;
+        stopCurrentSeriesOnly();
+      } else {
+        finalizeCurrentStage({ completed: true });
+        stopCurrentRound();
+      }
+    }
+    return true;
+  }
+
+  function buildStageEvaluationEntry(stageCfg, shots, elapsedSec, completed, disqualified) {
+    const summary = computeRoundSummary(shots, elapsedSec);
+    const netPoints = summary.netPoints;
+    const accuracyPct = stageCfg.maxPoints > 0
+      ? Number(Math.max(0, Math.min(100, (netPoints / stageCfg.maxPoints) * 100)).toFixed(1))
+      : 0;
+    const approved = !disqualified && completed && netPoints >= stageCfg.passPoints;
+    return {
+      stageId: stageCfg.id,
+      label: stageCfg.label,
+      shortLabel: stageCfg.shortLabel,
+      profile: stageCfg.profile,
+      distanceM: stageCfg.distanceM,
+      splitMode: stageCfg.splitMode,
+      shotCount: summary.shotCount,
+      expectedShots: stageCfg.totalShots,
+      grossPoints: summary.grossPoints,
+      penaltyPoints: summary.penaltyPoints,
+      netPoints,
+      maxPoints: stageCfg.maxPoints,
+      passPoints: stageCfg.passPoints,
+      accuracyPct,
+      avgPointsPerShot: summary.avgPointsPerShot,
+      avgSplit: summary.avgSplit,
+      colorCompliancePct: summary.colorCompliancePct,
+      wrongColorCount: summary.wrongColorCount,
+      postTimeCount: summary.postTimeCount,
+      missCount: summary.missCount,
+      time: summary.time,
+      parTimeSec: stageCfg.parTimeSec,
+      approved,
+      completed: !!completed,
+      disqualified: !!disqualified,
+      zoneCounts: Object.assign({}, summary.zoneCounts),
+      shots: (shots || []).map(s => ({ ...s }))
+    };
+  }
+
+  function evaluateExamStatus() {
+    const exam = analyticsState.exam;
+    const modeDef = EXAM_MODES[exam.mode] || EXAM_MODES.TREINO_LIVRE;
+
+    if (!modeDef.isExam) {
+      const summary = computeRoundSummary(analyticsState.currentShots, analyticsState.elapsedSeconds);
+      const status = exam.disqualified
+        ? 'ELIMINADO'
+        : (summary.accuracyPct >= EXAM_PASS_THRESHOLD_PCT ? 'META_ATINGIDA' : 'TREINO');
+      exam.examStatus = status;
+      return {
+        mode: exam.mode,
+        modeLabel: modeDef.label,
+        isExam: false,
+        status,
+        approved: !exam.disqualified && summary.accuracyPct >= EXAM_PASS_THRESHOLD_PCT,
+        disqualified: !!exam.disqualified,
+        reason: exam.disqualificationReason,
+        stages: [],
+        grossPoints: summary.grossPoints,
+        penaltyPoints: summary.penaltyPoints,
+        netPoints: summary.netPoints,
+        maxPoints: summary.stageMaxPoints,
+        accuracyPct: summary.accuracyPct,
+        malfunctions: exam.malfunctions.slice()
+      };
+    }
+
+    const activeStage = getCurrentExamStage();
+    const stages = modeDef.stages.map((rawStage) => {
+      const cfg = getResolvedStageConfig(rawStage);
+      if (exam.stageResults[cfg.id]) {
+        return exam.stageResults[cfg.id];
+      }
+      if (activeStage && activeStage.id === cfg.id) {
+        return buildStageEvaluationEntry(
+          cfg,
+          analyticsState.currentShots,
+          analyticsState.elapsedSeconds,
+          false,
+          exam.disqualified
+        );
+      }
+      return buildStageEvaluationEntry(cfg, [], 0, false, exam.disqualified);
+    });
+
+    const grossPoints = stages.reduce((acc, st) => acc + st.grossPoints, 0);
+    const penaltyPoints = stages.reduce((acc, st) => acc + st.penaltyPoints, 0);
+    const netPoints = stages.reduce((acc, st) => acc + st.netPoints, 0);
+    const maxPoints = stages.reduce((acc, st) => acc + st.maxPoints, 0);
+    const accuracyPct = maxPoints > 0 ? Number(((netPoints / maxPoints) * 100).toFixed(1)) : 0;
+    const allCompleted = stages.every(st => st.completed);
+    const anyFailed = stages.some(st => st.completed && !st.approved);
+    const allApproved = !exam.disqualified && allCompleted && stages.every(st => st.approved);
+
+    let status = 'EM_ANDAMENTO';
+    if (exam.disqualified) {
+      status = 'ELIMINADO';
+    } else if (anyFailed) {
+      status = 'INAPTO';
+    } else if (allApproved) {
+      status = 'APTO';
+    }
+    exam.examStatus = status;
+
+    return {
+      mode: exam.mode,
+      modeLabel: modeDef.label,
+      isExam: true,
+      status,
+      approved: allApproved,
+      anyFailed,
+      allCompleted,
+      disqualified: !!exam.disqualified,
+      reason: exam.disqualificationReason,
+      stages,
+      grossPoints,
+      penaltyPoints,
+      netPoints,
+      maxPoints,
+      accuracyPct,
+      malfunctions: exam.malfunctions.slice()
+    };
+  }
+
+  function finalizeCurrentStage(options = {}) {
+    const stage = getCurrentExamStage();
+    if (!stage) return null;
+    const completed = options.completed !== undefined
+      ? !!options.completed
+      : (analyticsState.currentShots.length >= stage.totalShots || analyticsState.exam.seriesIndex >= stage.seriesCount - 1);
+    const entry = buildStageEvaluationEntry(
+      stage,
+      analyticsState.currentShots,
+      analyticsState.elapsedSeconds,
+      completed,
+      analyticsState.exam.disqualified
+    );
+    analyticsState.exam.stageResults[stage.id] = entry;
+    evaluateExamStatus();
+    return entry;
+  }
+
+  function setExamMode(modeId, options = {}) {
+    const resolvedId = EXAM_MODES[modeId] ? modeId : 'TREINO_LIVRE';
+    clearFourColorsTimers();
+    clearExamTimers();
+    if (analyticsState.prepareTimerId) {
+      clearTimeout(analyticsState.prepareTimerId);
+      analyticsState.prepareTimerId = null;
+    }
+    if (analyticsState.chronoRafId && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(analyticsState.chronoRafId);
+      analyticsState.chronoRafId = null;
+    }
+
+    const exam = analyticsState.exam;
+    exam.mode = resolvedId;
+    exam.stageIndex = 0;
+    exam.seriesIndex = 0;
+    exam.seriesShotsCount = 0;
+    exam.seriesStartTimeMs = 0;
+    exam.seriesElapsedAccumSec = 0;
+    exam.seriesTimerActive = false;
+    exam.overtimeTriggered = false;
+    exam.overtimeStartMs = 0;
+    exam.postTimeWindowOpen = false;
+    exam.seriesPausedForPane = false;
+    exam.pendingReplayShots = 0;
+    exam.disqualified = false;
+    exam.disqualificationReason = null;
+    exam.malfunctions = [];
+    exam.stageResults = {};
+    exam.examStatus = EXAM_MODES[resolvedId].isExam ? 'EM_ANDAMENTO' : 'TREINO';
+
+    if (options.silhuetaSplitMode === '2x5' || options.silhuetaSplitMode === '1x10') {
+      exam.silhuetaSplitMode = options.silhuetaSplitMode;
+    }
+    if (typeof options.colorblindMode === 'boolean') {
+      exam.colorblindMode = options.colorblindMode;
+    }
+
+    analyticsState.roundState = 'idle';
+    analyticsState.elapsedSeconds = 0;
+    if (!options.preserveShots) {
+      analyticsState.currentShots = [];
+      if (typeof analyticsState.callbacks.onClearShots === 'function') {
+        analyticsState.callbacks.onClearShots();
+      }
+    }
+
+    if (EXAM_MODES[resolvedId].isExam) {
+      syncExamStageRuntimeDefaults();
+    } else {
+      exam.parTimeSec = null;
+      exam.remainingSeconds = null;
+      if (!options.keepProfile) {
+        analyticsState.profileOverride = 'AUTO';
+        analyticsState.recognizedArea.profile = getActiveProfile();
+        analyticsState.recognizedArea.label = getProfileLabel(analyticsState.recognizedArea.profile);
+      }
+    }
+
+    resetFourColorsState(false);
+    updateFourColorsBannerUI();
+    updateRoundKpisUI();
+    updateAllCharts();
+    if (typeof analyticsState.callbacks.onRedrawTarget === 'function') {
+      analyticsState.callbacks.onRedrawTarget();
+    }
+    return evaluateExamStatus();
+  }
+
+  function setSilhuetaSplitMode(splitMode) {
+    if (splitMode !== '2x5' && splitMode !== '1x10') return false;
+    analyticsState.exam.silhuetaSplitMode = splitMode;
+    const stage = getCurrentExamStage();
+    if (stage && stage.supportsSplitToggle && analyticsState.roundState !== 'running') {
+      analyticsState.exam.parTimeSec = stage.parTimeSec;
+      analyticsState.exam.remainingSeconds = stage.parTimeSec;
+      updateRoundKpisUI();
+    }
+    return true;
+  }
+
+  function setColorblindMode(enabled) {
+    analyticsState.exam.colorblindMode = !!enabled;
+    updateFourColorsBannerUI();
+    updateAllCharts();
+    if (typeof analyticsState.callbacks.onRedrawTarget === 'function') {
+      analyticsState.callbacks.onRedrawTarget();
+    }
+    return analyticsState.exam.colorblindMode;
+  }
+
+  function selectExamStage(stageIdxOrId, options = {}) {
+    const modeDef = EXAM_MODES[analyticsState.exam.mode];
+    if (!modeDef || !modeDef.isExam) return null;
+
+    let targetIdx = -1;
+    if (typeof stageIdxOrId === 'number') {
+      targetIdx = stageIdxOrId;
+    } else {
+      targetIdx = modeDef.stages.findIndex(s => s.id === stageIdxOrId);
+    }
+    if (targetIdx < 0 || targetIdx >= modeDef.stages.length) return null;
+
+    if (!options.skipFinalizeCurrent && analyticsState.currentShots.length > 0) {
+      finalizeCurrentStage({ completed: options.markCurrentCompleted });
+      archiveAndPrepareNextRound(true);
+    } else {
+      clearFourColorsTimers();
+      clearExamTimers();
+      analyticsState.currentShots = [];
+      analyticsState.elapsedSeconds = 0;
+      analyticsState.roundState = 'idle';
+      if (typeof analyticsState.callbacks.onClearShots === 'function') {
+        analyticsState.callbacks.onClearShots();
+      }
+    }
+
+    const exam = analyticsState.exam;
+    exam.stageIndex = targetIdx;
+    exam.seriesIndex = 0;
+    exam.seriesShotsCount = 0;
+    exam.seriesStartTimeMs = 0;
+    exam.seriesElapsedAccumSec = 0;
+    resetFourColorsState(false);
+    syncExamStageRuntimeDefaults();
+
+    updateFourColorsBannerUI();
+    updateRoundKpisUI();
+    updateAllCharts();
+    if (typeof analyticsState.callbacks.onRedrawTarget === 'function') {
+      analyticsState.callbacks.onRedrawTarget();
+    }
+    return getCurrentExamStage();
+  }
+
+  function advanceExamStage(options = {}) {
+    const modeDef = EXAM_MODES[analyticsState.exam.mode];
+    if (!modeDef || !modeDef.isExam) return null;
+    const nextIdx = analyticsState.exam.stageIndex + 1;
+    if (nextIdx >= modeDef.stages.length) return null;
+    return selectExamStage(nextIdx, options);
+  }
+
+  function registerMalfunction(note = 'Incidente de tiro (pane de arma/munição)') {
+    if (analyticsState.exam.disqualified) return null;
+    const exam = analyticsState.exam;
+    const stage = getCurrentExamStage();
+    const fc = analyticsState.fourColors;
+    const expectedSeriesShots = stage
+      ? stage.shotsPerSeries
+      : (fc.active ? 4 : 0);
+    const firedInSeries = fc.active ? fc.shotInSeries : exam.seriesShotsCount;
+    const missingShots = Math.max(0, expectedSeriesShots - firedInSeries);
+
+    clearFourColorsTimers();
+    clearExamTimers();
+    if (analyticsState.prepareTimerId) {
+      clearTimeout(analyticsState.prepareTimerId);
+      analyticsState.prepareTimerId = null;
+    }
+    if (analyticsState.chronoRafId && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(analyticsState.chronoRafId);
+      analyticsState.chronoRafId = null;
+    }
+
+    if (analyticsState.roundState === 'running' && exam.seriesStartTimeMs > 0) {
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      exam.seriesElapsedAccumSec += Math.max(0, (now - exam.seriesStartTimeMs) / 1000);
+      analyticsState.elapsedSeconds = exam.seriesElapsedAccumSec;
+    }
+
+    exam.seriesTimerActive = false;
+    exam.overtimeTriggered = false;
+    exam.postTimeWindowOpen = false;
+    exam.seriesPausedForPane = true;
+    exam.pendingReplayShots = missingShots;
+    if (fc.active) {
+      fc.lockedInput = true;
+    }
+    analyticsState.roundState = 'stopped';
+
+    const entry = {
+      timestamp: new Date().toISOString(),
+      stageId: stage ? stage.id : getActiveProfile(),
+      seriesIndex: fc.active ? fc.seriesIndex : exam.seriesIndex,
+      shotsFired: firedInSeries,
+      missingShots,
+      note: String(note || 'Incidente de tiro (pane)').slice(0, 120)
+    };
+    exam.malfunctions.push(entry);
+
+    updateFourColorsBannerUI();
+    updateRoundKpisUI();
+    updateAllCharts();
+    return entry;
+  }
+
+  function eliminateForSafety(reason = 'Infração de segurança / Disparo acidental') {
+    clearFourColorsTimers();
+    clearExamTimers();
+    if (analyticsState.prepareTimerId) {
+      clearTimeout(analyticsState.prepareTimerId);
+      analyticsState.prepareTimerId = null;
+    }
+    if (analyticsState.chronoRafId && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(analyticsState.chronoRafId);
+      analyticsState.chronoRafId = null;
+    }
+
+    const exam = analyticsState.exam;
+    exam.seriesTimerActive = false;
+    exam.postTimeWindowOpen = false;
+    exam.seriesPausedForPane = false;
+    exam.disqualified = true;
+    exam.disqualificationReason = String(reason || 'Infração de segurança / Disparo acidental').slice(0, 160);
+    exam.examStatus = 'ELIMINADO';
+    analyticsState.roundState = 'stopped';
+    resetFourColorsState(false);
+
+    if (getCurrentExamStage()) {
+      finalizeCurrentStage({ completed: true });
+    } else {
+      evaluateExamStatus();
+    }
+    if (analyticsState.currentShots.length > 0) {
+      const snapshot = saveRoundSnapshot();
+      sendRoundToBackend(snapshot);
+    }
+
+    updateRoundKpisUI();
+    updateAllCharts();
+    renderRoundsHistoryTable();
+    return evaluateExamStatus();
+  }
+
+  function startFourColorsSeries(seriesIdx) {
+    const fc = analyticsState.fourColors;
+    if (!fc.active || seriesIdx >= fc.seriesPairs.length) return;
+    fc.seriesIndex = seriesIdx;
+    fc.shotInSeries = 0;
+    analyticsState.exam.seriesIndex = seriesIdx;
+    analyticsState.exam.seriesShotsCount = 0;
+    const pair = fc.seriesPairs[seriesIdx];
+
+    if (fc.skipAudioTimers) {
+      fc.phase = 'shooting';
+      fc.lockedInput = false;
+      beginSeriesCountdown();
+      updateFourColorsBannerUI();
+      updateRoundKpisUI();
+      return;
+    }
+
+    fc.phase = 'announcing';
+    fc.lockedInput = true;
+    analyticsState.exam.seriesTimerActive = false;
+    analyticsState.exam.remainingSeconds = analyticsState.exam.parTimeSec;
+    updateFourColorsBannerUI();
+    updateRoundKpisUI();
+    announceColorPTBR(pair[0]);
+
+    const tId = setTimeout(() => {
+      if (!fc.active || fc.seriesIndex !== seriesIdx) return;
+      announceColorPTBR(pair[1]);
+      fc.phase = 'shooting';
+      fc.lockedInput = false;
+      if (analyticsState.exam.parTimeSec > 0) {
+        playShotTimerBeep(1850, 220);
+      }
+      beginSeriesCountdown();
+      updateFourColorsBannerUI();
+      updateRoundKpisUI();
+    }, 900);
+    fc.timers.push(tId);
+  }
+
+  function startFourColorsRoutine(seriesPairsOverride = null, skipAudioTimers = false) {
+    clearFourColorsTimers();
+    const fc = analyticsState.fourColors;
+    fc.seriesPairs = Array.isArray(seriesPairsOverride) && seriesPairsOverride.length === 6
+      ? seriesPairsOverride.map(p => [p[0], p[1]])
+      : createFourColorsRoutine();
+    fc.active = true;
+    fc.seriesIndex = 0;
+    fc.shotInSeries = 0;
+    fc.shotNumber = 0;
+    fc.skipAudioTimers = !!skipAudioTimers;
+    startFourColorsSeries(0);
+    return fc;
+  }
+
+  function applyFourColorsRoutineToShot(shotObj, evalRes, options = {}) {
+    const fc = analyticsState.fourColors;
+    const expectedColor = getCurrentFourColorsTarget();
+    if (!expectedColor) return false;
+
+    const meta = FOUR_COLORS_META[expectedColor];
+    shotObj.expectedColor = expectedColor;
+    shotObj.expectedColorNumber = meta ? meta.num : null;
+    shotObj.hitColor = evalRes.hitColor || null;
+
+    const isPostTime = !!(
+      options.isPostTime ||
+      shotObj.isPostTime ||
+      (analyticsState.exam.overtimeTriggered && analyticsState.exam.postTimeWindowOpen)
+    );
+
+    if (isPostTime) {
+      shotObj.routineOk = false;
+      shotObj.actualZone = evalRes.zone;
+      shotObj.zone = 'PÓS';
+      shotObj.points = -EXAM_PENALTY_POINTS;
+      shotObj.penaltyPoints = EXAM_PENALTY_POINTS;
+      shotObj.penaltyReason = 'POS_TEMPO';
+      shotObj.isPostTime = true;
+      shotObj.color = ZONE_COLORS['PÓS'];
+    } else if (evalRes.hitColor === expectedColor) {
+      shotObj.routineOk = true;
+      shotObj.penaltyPoints = 0;
+      shotObj.penaltyReason = null;
+    } else {
+      shotObj.routineOk = false;
+      if (evalRes.hitColor) {
+        shotObj.actualZone = evalRes.zone;
+        shotObj.zone = 'ERR';
+        shotObj.points = -EXAM_PENALTY_POINTS;
+        shotObj.penaltyPoints = EXAM_PENALTY_POINTS;
+        shotObj.penaltyReason = 'COR_ERRADA';
+        shotObj.color = ZONE_COLORS.ERR;
+      } else {
+        shotObj.zone = 'M';
+        shotObj.points = 0;
+        shotObj.penaltyPoints = 0;
+        shotObj.penaltyReason = null;
+        shotObj.color = ZONE_COLORS.M;
+      }
+    }
+
+    fc.shotNumber += 1;
+    fc.shotInSeries += 1;
+    analyticsState.exam.seriesShotsCount = fc.shotInSeries;
+
+    if (fc.shotInSeries >= 4) {
+      clearExamTimers();
+      if (analyticsState.exam.seriesTimerActive && analyticsState.exam.seriesStartTimeMs > 0) {
+        const now = typeof options.nowMs === 'number'
+          ? options.nowMs
+          : (typeof performance !== 'undefined' ? performance.now() : Date.now());
+        analyticsState.exam.seriesElapsedAccumSec += Math.max(0, (now - analyticsState.exam.seriesStartTimeMs) / 1000);
+      }
+      analyticsState.exam.seriesTimerActive = false;
+
+      if (fc.seriesIndex < fc.seriesPairs.length - 1) {
+        const nextIdx = fc.seriesIndex + 1;
+        analyticsState.exam.seriesIndex = nextIdx;
+        analyticsState.exam.seriesShotsCount = 0;
+        analyticsState.exam.overtimeTriggered = false;
+        analyticsState.exam.postTimeWindowOpen = false;
+        analyticsState.exam.remainingSeconds = analyticsState.exam.parTimeSec;
+        if (fc.skipAudioTimers) {
+          startFourColorsSeries(nextIdx);
+        } else {
+          fc.phase = 'between_series';
+          fc.lockedInput = true;
+          updateFourColorsBannerUI();
+          const tId = setTimeout(() => {
+            if (fc.active) startFourColorsSeries(nextIdx);
+          }, 500);
+          fc.timers.push(tId);
+        }
+      } else {
+        fc.phase = 'completed';
+        fc.active = false;
+        fc.lockedInput = false;
+        updateFourColorsBannerUI();
+        return true; // Sinaliza conclusao dos 24 disparos
+      }
+    } else {
+      updateFourColorsBannerUI();
+    }
+    return false;
+  }
+
+  function updateFourColorsBannerUI() {
+    if (typeof document === 'undefined') return;
+    const banner = document.getElementById('four-colors-banner');
+    if (!banner) return;
+
+    const profile = getActiveProfile();
+    if (profile !== 'CORES_360') {
+      banner.hidden = true;
+      return;
+    }
+    banner.hidden = false;
+
+    const progressEl = document.getElementById('four-colors-progress');
+    const seqEl = document.getElementById('four-colors-seq');
+    const fc = analyticsState.fourColors;
+    const colorblind = !!analyticsState.exam.colorblindMode;
+
+    if (progressEl) {
+      if (fc.phase === 'completed') {
+        progressEl.textContent = 'CONCLUÍDO (24/24)';
+      } else if (fc.active) {
+        progressEl.textContent = `SÉRIE ${fc.seriesIndex + 1}/6 | TIRO ${Math.min(24, fc.shotNumber + 1)}/24`;
+      } else {
+        progressEl.textContent = 'PRONTO (0/24)';
+      }
+    }
+
+    if (seqEl) {
+      if (fc.phase === 'completed') {
+        seqEl.textContent = 'Rotina 4 Cores finalizada (24 disparos). Clique em START para reiniciar.';
+      } else if (analyticsState.roundState === 'preparing') {
+        seqEl.textContent = analyticsState.waitingForStability
+          ? 'Aguardando estabilização do aparelho para iniciar a fala das cores...'
+          : 'Aparelho estabilizado. Iniciando comando de cores em instantes...';
+      } else if (!fc.active || !fc.seriesPairs[fc.seriesIndex]) {
+        seqEl.textContent = colorblind
+          ? 'Modo Daltônico (1 a 4) ativo. Clique em START para sortear as 6 séries.'
+          : 'Clique em START para sortear as 6 séries de cores.';
+      } else {
+        const pair = fc.seriesPairs[fc.seriesIndex];
+        const m1 = FOUR_COLORS_META[pair[0]];
+        const m2 = FOUR_COLORS_META[pair[1]];
+        const label1 = colorblind ? `${m1.numLabel} (${m1.label})` : m1.label;
+        const label2 = colorblind ? `${m2.numLabel} (${m2.label})` : m2.label;
+        const isFirstActive = fc.shotInSeries < 2;
+        const statusHint = fc.lockedInput ? 'AGUARDE ÁUDIO...' : 'DISPARO LIBERADO';
+        seqEl.innerHTML =
+          `<span>1º</span>` +
+          `<span class="color-swatch-tag ${isFirstActive ? 'is-current' : ''}">` +
+            `<span class="color-swatch-sq" style="background:${m1.hex};"></span>${label1} x2` +
+          `</span>` +
+          `<span>-&gt; 2º</span>` +
+          `<span class="color-swatch-tag ${!isFirstActive ? 'is-current' : ''}">` +
+            `<span class="color-swatch-sq" style="background:${m2.hex};"></span>${label2} x2` +
+          `</span>` +
+          `<span style="margin-left:auto;color:var(--text-muted);font-size:11px;">${statusHint}</span>`;
+      }
+    }
+  }
+
+  function clearStabilityWaitTimer() {
+    if (analyticsState.stabilityWaitTimerId) {
+      clearInterval(analyticsState.stabilityWaitTimerId);
+      analyticsState.stabilityWaitTimerId = null;
+    }
+    analyticsState.waitingForStability = false;
+  }
+
+  function checkDeviceStabilized() {
+    if (typeof analyticsState.callbacks.isDeviceStabilized === 'function') {
+      return Boolean(analyticsState.callbacks.isDeviceStabilized());
+    }
+    return true;
+  }
+
   function startOrStopRound() {
+    if (analyticsState.exam.disqualified) {
+      updateRoundKpisUI();
+      return;
+    }
+
     if (analyticsState.roundState === 'preparing') {
+      clearStabilityWaitTimer();
       if (analyticsState.prepareTimerId) {
         clearTimeout(analyticsState.prepareTimerId);
         analyticsState.prepareTimerId = null;
@@ -759,41 +2540,155 @@
       return;
     }
 
-    // Se a rodada anterior já teve disparos parados, avança automaticamente para nova rodada limpa
-    if (analyticsState.roundState === 'stopped' && analyticsState.currentShots.length > 0) {
-      archiveAndPrepareNextRound(false);
+    const exam = analyticsState.exam;
+    const stage = getCurrentExamStage();
+    const fc = analyticsState.fourColors;
+    const resumingPane = !!exam.seriesPausedForPane;
+    const continuingStageSeries = !!(
+      stage &&
+      !exam.stageResults[stage.id] &&
+      analyticsState.currentShots.length > 0 &&
+      (exam.seriesIndex > 0 || resumingPane) &&
+      analyticsState.currentShots.length < stage.totalShots
+    );
+
+    if (!resumingPane && !continuingStageSeries) {
+      // Limpa automaticamente todos os disparos anteriores (arquivando se houver rodada anterior pendente)
+      if (analyticsState.currentShots.length > 0) {
+        archiveAndPrepareNextRound(true);
+      } else if (typeof analyticsState.callbacks.onClearShots === 'function') {
+        analyticsState.callbacks.onClearShots();
+      }
+      if (stage) {
+        exam.seriesIndex = 0;
+        exam.seriesShotsCount = 0;
+        exam.seriesElapsedAccumSec = 0;
+      }
+    }
+
+    if (typeof window !== 'undefined' && window.ScreenKeepAwake && typeof window.ScreenKeepAwake.requestWakeLock === 'function') {
+      window.ScreenKeepAwake.requestWakeLock();
     }
 
     analyticsState.roundState = 'preparing';
-    analyticsState.elapsedSeconds = 0;
+    if (!resumingPane && !continuingStageSeries) {
+      analyticsState.elapsedSeconds = 0;
+    }
     updateRoundKpisUI();
 
-    const delayMs = 2000 + Math.random() * 1500;
-    analyticsState.prepareTimerId = setTimeout(() => {
-      analyticsState.prepareTimerId = null;
-      if (analyticsState.roundState !== 'preparing') return;
-      playShotTimerBeep(1850, 220);
+    const beginEffectiveRound = () => {
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const activeProfile = getActiveProfile();
+      const deferBeepForFourColors = activeProfile === 'CORES_360' && !fc.skipAudioTimers && !resumingPane;
+      if (!deferBeepForFourColors) {
+        playShotTimerBeep(1850, 220);
+      }
       analyticsState.roundState = 'running';
-      analyticsState.roundStartTimeMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
-      analyticsState.elapsedSeconds = 0;
+      if (!resumingPane && !continuingStageSeries) {
+        analyticsState.roundStartTimeMs = now;
+        analyticsState.elapsedSeconds = 0;
+      }
+      if (typeof analyticsState.callbacks.onRoundStart === 'function') {
+        analyticsState.callbacks.onRoundStart();
+      }
+
+      if (resumingPane) {
+        exam.seriesPausedForPane = false;
+        exam.pendingReplayShots = 0;
+        if (fc.active) {
+          fc.phase = 'shooting';
+          fc.lockedInput = false;
+          updateFourColorsBannerUI();
+        }
+        beginSeriesCountdown(now);
+      } else if (activeProfile === 'CORES_360') {
+        startFourColorsRoutine();
+      } else {
+        resetFourColorsState(false);
+        beginSeriesCountdown(now);
+      }
       updateRoundKpisUI();
       if (typeof requestAnimationFrame === 'function') {
         analyticsState.chronoRafId = requestAnimationFrame(tickChrono);
       }
-    }, delayMs);
+    };
+
+    const scheduleStartCountdown = () => {
+      if (analyticsState.roundState !== 'preparing') return;
+      if (typeof analyticsState.callbacks.onStabilityWaitChanged === 'function') {
+        analyticsState.callbacks.onStabilityWaitChanged(false, 'preparing');
+      }
+      const delayMs = 2000 + Math.random() * 1500;
+      analyticsState.prepareTimerId = setTimeout(() => {
+        analyticsState.prepareTimerId = null;
+        if (analyticsState.roundState !== 'preparing') return;
+        if (!checkDeviceStabilized()) {
+          waitUntilDeviceStabilized();
+          return;
+        }
+        beginEffectiveRound();
+      }, delayMs);
+    };
+
+    const waitUntilDeviceStabilized = () => {
+      clearStabilityWaitTimer();
+      if (analyticsState.roundState !== 'preparing') return;
+      if (checkDeviceStabilized()) {
+        scheduleStartCountdown();
+        return;
+      }
+      analyticsState.waitingForStability = true;
+      updateRoundKpisUI();
+      if (typeof analyticsState.callbacks.onStabilityWaitChanged === 'function') {
+        analyticsState.callbacks.onStabilityWaitChanged(true, 'preparing');
+      }
+      analyticsState.stabilityWaitTimerId = setInterval(() => {
+        if (analyticsState.roundState !== 'preparing') {
+          clearStabilityWaitTimer();
+          return;
+        }
+        if (!checkDeviceStabilized()) return;
+        clearStabilityWaitTimer();
+        updateRoundKpisUI();
+        scheduleStartCountdown();
+      }, 100);
+    };
+
+    waitUntilDeviceStabilized();
   }
 
   function stopCurrentRound() {
+    clearFourColorsTimers();
+    clearExamTimers();
+    clearStabilityWaitTimer();
+    if (analyticsState.prepareTimerId) {
+      clearTimeout(analyticsState.prepareTimerId);
+      analyticsState.prepareTimerId = null;
+    }
     if (analyticsState.chronoRafId && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(analyticsState.chronoRafId);
       analyticsState.chronoRafId = null;
     }
+    const wasPreparing = analyticsState.roundState === 'preparing';
+    const exam = analyticsState.exam;
     if (analyticsState.roundState === 'running') {
       playShotTimerBeep(1200, 140);
       const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-      analyticsState.elapsedSeconds = Math.max(0, (now - analyticsState.roundStartTimeMs) / 1000);
+      if (exam.seriesTimerActive && exam.seriesStartTimeMs > 0) {
+        exam.seriesElapsedAccumSec += Math.max(0, (now - exam.seriesStartTimeMs) / 1000);
+        analyticsState.elapsedSeconds = exam.seriesElapsedAccumSec;
+      } else {
+        analyticsState.elapsedSeconds = Math.max(0, (now - analyticsState.roundStartTimeMs) / 1000);
+      }
     }
-    analyticsState.roundState = 'stopped';
+    exam.seriesTimerActive = false;
+    exam.postTimeWindowOpen = false;
+    analyticsState.roundState = wasPreparing ? 'idle' : 'stopped';
+    resetFourColorsState(!wasPreparing);
+
+    if (getCurrentExamStage() && analyticsState.currentShots.length > 0) {
+      finalizeCurrentStage();
+    }
 
     if (analyticsState.currentShots.length > 0) {
       const snapshot = saveRoundSnapshot();
@@ -817,19 +2712,77 @@
     return analyticsState.sessionId;
   }
 
+  function _resolveUserIdentity() {
+    if (typeof analyticsState.callbacks.getUserIdentity === 'function') {
+      const ext = analyticsState.callbacks.getUserIdentity();
+      if (ext && typeof ext === 'object') {
+        const uid = String(ext.userId || ext.user_id || '').trim().slice(0, 64);
+        const uname = String(ext.userName || ext.user_name || '').trim().slice(0, 80);
+        if (uid || uname) {
+          return {
+            userId: uid || uname || 'local-shooter',
+            userName: uname || uid || 'Atirador 1'
+          };
+        }
+      }
+    }
+    return {
+      userId: 'local-shooter',
+      userName: 'Atirador 1'
+    };
+  }
+
   function buildSessionPayload(snapshot) {
     const baseSessionId = _resolveSessionId();
     const roundNum = Number(snapshot.roundNumber) || 1;
+    const identity = _resolveUserIdentity();
+    const exam = analyticsState.exam || {};
+    const stage = getCurrentExamStage();
+    const grossPts = typeof snapshot.grossPoints === 'number' ? snapshot.grossPoints : (Number(snapshot.points) || 0);
+    const penPts = typeof snapshot.penaltyPoints === 'number' ? snapshot.penaltyPoints : 0;
+    const netPts = typeof snapshot.netPoints === 'number' ? snapshot.netPoints : Math.max(0, grossPts - penPts);
+    const maxPts = typeof snapshot.maxPoints === 'number'
+      ? snapshot.maxPoints
+      : (stage ? stage.maxPoints : ((snapshot.shotCount || (snapshot.shots || []).length) * ((snapshot.profile || getActiveProfile()) === 'OLIMPICO_360' ? 10 : 5)));
+
     return {
       session_id: `${baseSessionId}-r${roundNum}`,
+      user_id: identity.userId,
+      user_name: identity.userName,
       target: snapshot.profile || getActiveProfile(),
-      shots: (snapshot.shots || []).map(({ id, x, y, split, totalTime, zone, points }) => ({
-        id, x, y, split, totalTime, zone, points
-      })),
-      points: snapshot.points,
+      examMode: snapshot.examMode || exam.mode || 'TREINO_LIVRE',
+      stageId: snapshot.stageId !== undefined ? snapshot.stageId : (stage ? stage.id : null),
+      examStatus: snapshot.examStatus || exam.examStatus || null,
+      shots: (snapshot.shots || []).map((s) => {
+        const item = {
+          id: s.id,
+          x: s.x,
+          y: s.y,
+          split: s.split,
+          totalTime: s.totalTime,
+          zone: s.zone,
+          points: s.points
+        };
+        if (s.penaltyReason) item.penaltyReason = s.penaltyReason;
+        if (s.expectedColor) item.expectedColor = s.expectedColor;
+        return item;
+      }),
+      points: netPts,
+      grossPoints: grossPts,
+      penaltyPoints: penPts,
+      netPoints: netPts,
+      maxPoints: maxPts,
       hitFactor: snapshot.hitFactor,
       time: snapshot.time,
       accuracyPct: snapshot.accuracyPct,
+      approved: typeof snapshot.approved === 'boolean' ? snapshot.approved : (snapshot.accuracyPct >= EXAM_PASS_THRESHOLD_PCT),
+      disqualified: !!snapshot.disqualified,
+      penaltiesDetail: {
+        wrongColorCount: Number(snapshot.wrongColorCount) || 0,
+        postTimeCount: Number(snapshot.postTimeCount) || 0,
+        malfunctionsCount: Array.isArray(exam.malfunctions) ? exam.malfunctions.length : 0,
+        disqualificationReason: exam.disqualificationReason || null
+      },
       extremeSpread: snapshot.extremeSpread,
       meanRadius: snapshot.meanRadius,
       zoneCounts: snapshot.zoneCounts,
@@ -837,18 +2790,38 @@
     };
   }
 
+  function _utf8ByteLength(str) {
+    if (typeof TextEncoder !== 'undefined') {
+      return new TextEncoder().encode(str).length;
+    }
+    try {
+      return unescape(encodeURIComponent(str)).length;
+    } catch (_) {
+      return str.length * 2;
+    }
+  }
+
   function sendRoundToBackend(snapshot) {
     if (!snapshot || !Array.isArray(snapshot.shots) || snapshot.shots.length === 0) return false;
     if (typeof fetch !== 'function') return false;
     if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') return false;
 
-    const syncKey = `${snapshot.roundNumber}:${snapshot.shotCount}:${snapshot.time}:${snapshot.points}`;
+    const syncKey = `${snapshot.roundNumber}:${snapshot.shotCount}:${snapshot.time}:${snapshot.points}:${snapshot.examMode || ''}:${snapshot.stageId || ''}:${snapshot.disqualified ? 1 : 0}`;
     if (analyticsState.lastSyncedRoundKey === syncKey) return false;
 
     try {
       const payload = buildSessionPayload(snapshot);
-      const body = JSON.stringify(payload);
-      if (body.length > 65536) return false;
+      let body = JSON.stringify(payload);
+      if (_utf8ByteLength(body) > 65536) {
+        // Fallback compacto preservando sumário oficial sem estourar MAX_SESSION_PAYLOAD_BYTES
+        const compactPayload = Object.assign({}, payload, {
+          shots: payload.shots.slice(0, 120).map(({ id, zone, points, split, totalTime }) => ({
+            id, zone, points, split, totalTime
+          }))
+        });
+        body = JSON.stringify(compactPayload);
+        if (_utf8ByteLength(body) > 65536) return false;
+      }
 
       analyticsState.lastSyncedRoundKey = syncKey;
       const req = fetch('/api/sessions', {
@@ -857,7 +2830,13 @@
         body,
         keepalive: true
       });
-      if (req && typeof req.catch === 'function') {
+      if (req && typeof req.then === 'function') {
+        req.then((res) => {
+          if (res && res.ok && typeof analyticsState.callbacks.onSessionSynced === 'function') {
+            analyticsState.callbacks.onSessionSynced();
+          }
+        }).catch(() => {});
+      } else if (req && typeof req.catch === 'function') {
         req.catch(() => {});
       }
       return true;
@@ -868,13 +2847,31 @@
 
   function saveRoundSnapshot() {
     const summary = computeRoundSummary(analyticsState.currentShots, analyticsState.elapsedSeconds);
+    const stage = getCurrentExamStage();
+    const examEval = evaluateExamStatus();
     const snapshot = {
       roundNumber: analyticsState.roundNumber,
       profile: summary.profile,
+      examMode: analyticsState.exam.mode,
+      stageId: stage ? stage.id : null,
+      stageLabel: stage ? stage.label : null,
+      distanceM: stage ? stage.distanceM : null,
       points: summary.points,
+      grossPoints: summary.grossPoints,
+      penaltyPoints: summary.penaltyPoints,
+      netPoints: summary.netPoints,
+      maxPoints: summary.stageMaxPoints,
       time: summary.time,
       hitFactor: summary.hitFactor,
-      accuracyPct: summary.accuracyPct,
+      accuracyPct: stage ? summary.stageAccuracyPct : summary.accuracyPct,
+      avgPointsPerShot: summary.avgPointsPerShot,
+      avgSplit: summary.avgSplit,
+      colorCompliancePct: summary.colorCompliancePct,
+      wrongColorCount: summary.wrongColorCount,
+      postTimeCount: summary.postTimeCount,
+      approved: summary.approved,
+      disqualified: !!analyticsState.exam.disqualified,
+      examStatus: examEval.status,
       shotCount: summary.shotCount,
       extremeSpread: summary.extremeSpread,
       meanRadius: summary.meanRadius,
@@ -896,6 +2893,7 @@
   }
 
   function archiveAndPrepareNextRound(clearCanvasViaCallback = true) {
+    clearExamTimers();
     if (analyticsState.chronoRafId && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(analyticsState.chronoRafId);
       analyticsState.chronoRafId = null;
@@ -918,6 +2916,17 @@
     analyticsState.roundState = 'idle';
     analyticsState.elapsedSeconds = 0;
     analyticsState.currentShots = [];
+    analyticsState.exam.seriesIndex = 0;
+    analyticsState.exam.seriesShotsCount = 0;
+    analyticsState.exam.seriesElapsedAccumSec = 0;
+    analyticsState.exam.seriesTimerActive = false;
+    analyticsState.exam.overtimeTriggered = false;
+    analyticsState.exam.postTimeWindowOpen = false;
+    analyticsState.exam.seriesPausedForPane = false;
+    analyticsState.exam.pendingReplayShots = 0;
+    const stage = getCurrentExamStage();
+    analyticsState.exam.remainingSeconds = stage ? stage.parTimeSec : null;
+    resetFourColorsState(false);
 
     if (clearCanvasViaCallback && typeof analyticsState.callbacks.onClearShots === 'function') {
       analyticsState.callbacks.onClearShots();
@@ -930,6 +2939,7 @@
   }
 
   function resetAllRounds() {
+    clearExamTimers();
     if (analyticsState.chronoRafId && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(analyticsState.chronoRafId);
       analyticsState.chronoRafId = null;
@@ -945,6 +2955,32 @@
     analyticsState.previousRound = null;
     analyticsState.roundsHistory = [];
     analyticsState.lastSyncedRoundKey = null;
+
+    const exam = analyticsState.exam;
+    exam.stageIndex = 0;
+    exam.seriesIndex = 0;
+    exam.seriesShotsCount = 0;
+    exam.seriesStartTimeMs = 0;
+    exam.seriesElapsedAccumSec = 0;
+    exam.seriesTimerActive = false;
+    exam.overtimeTriggered = false;
+    exam.overtimeStartMs = 0;
+    exam.postTimeWindowOpen = false;
+    exam.seriesPausedForPane = false;
+    exam.pendingReplayShots = 0;
+    exam.disqualified = false;
+    exam.disqualificationReason = null;
+    exam.malfunctions = [];
+    exam.stageResults = {};
+    exam.examStatus = EXAM_MODES[exam.mode] && EXAM_MODES[exam.mode].isExam ? 'EM_ANDAMENTO' : 'TREINO';
+    if (EXAM_MODES[exam.mode] && EXAM_MODES[exam.mode].isExam) {
+      syncExamStageRuntimeDefaults();
+    } else {
+      exam.parTimeSec = null;
+      exam.remainingSeconds = null;
+    }
+
+    resetFourColorsState(false);
     try {
       if (typeof localStorage !== 'undefined') localStorage.removeItem(ROUNDS_STORAGE_KEY);
     } catch (e) {}
@@ -957,43 +2993,147 @@
   }
 
   /**
-   * Enriquece um disparo novo com zona, pontuação e tempo acumulado de rodada.
+   * Enriquece um disparo novo com zona, pontuação, penalidades e tempo acumulado de rodada/etapa.
    */
-  function enrichAndRecordShot(shotObj, allCurrentShots) {
-    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  function enrichAndRecordShot(shotObj, allCurrentShots, options = {}) {
+    const now = typeof options.nowMs === 'number'
+      ? options.nowMs
+      : (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    const exam = analyticsState.exam;
+
+    if (exam.disqualified) {
+      return null;
+    }
 
     if (analyticsState.roundState === 'idle' || analyticsState.roundState === 'stopped') {
-      // Inicia contagem livre automaticamente no primeiro tiro se usuário não usou Shot Timer
-      if (allCurrentShots.length <= 1) {
+      const stageForAuto = getCurrentExamStage();
+      const canAutoResumeNextSeries = !!(
+        stageForAuto &&
+        !exam.seriesPausedForPane &&
+        !exam.stageResults[stageForAuto.id] &&
+        exam.seriesShotsCount === 0 &&
+        allCurrentShots.length <= stageForAuto.totalShots
+      );
+      // Inicia contagem livre automaticamente no primeiro tiro (ou próxima série em modo headless)
+      if (allCurrentShots.length <= 1 || canAutoResumeNextSeries) {
         analyticsState.roundState = 'running';
-        analyticsState.roundStartTimeMs = now;
-        analyticsState.elapsedSeconds = 0;
+        if (allCurrentShots.length <= 1) {
+          analyticsState.roundStartTimeMs = now;
+          analyticsState.elapsedSeconds = 0;
+        }
+        if (stageForAuto && !exam.seriesTimerActive) {
+          beginSeriesCountdown(now);
+        }
         if (typeof requestAnimationFrame === 'function') {
           analyticsState.chronoRafId = requestAnimationFrame(tickChrono);
         }
       }
     }
 
-    const totalTime = analyticsState.roundStartTimeMs > 0
-      ? Math.max(0.01, (now - analyticsState.roundStartTimeMs) / 1000)
-      : (allCurrentShots.length > 1
-        ? (allCurrentShots[allCurrentShots.length - 2].totalTime || 0) + (Number(shotObj.split) || 0.25)
-        : (Number(shotObj.split) || 0.01));
+    if (exam.seriesTimerActive && exam.parTimeSec > 0) {
+      checkParTimeExpiration(now);
+    }
+
+    const totalTime = exam.seriesTimerActive && exam.seriesStartTimeMs > 0
+      ? Math.max(0.01, exam.seriesElapsedAccumSec + (now - exam.seriesStartTimeMs) / 1000)
+      : (analyticsState.roundStartTimeMs > 0
+        ? Math.max(0.01, (now - analyticsState.roundStartTimeMs) / 1000)
+        : (allCurrentShots.length > 1
+          ? (allCurrentShots[allCurrentShots.length - 2].totalTime || 0) + (Number(shotObj.split) || 0.25)
+          : (Number(shotObj.split) || 0.01)));
 
     const evalRes = evaluateShotZone(shotObj.x, shotObj.y);
+    const stage = getCurrentExamStage();
     shotObj.zone = evalRes.zone;
     shotObj.points = evalRes.points;
+    shotObj.penaltyPoints = 0;
+    shotObj.penaltyReason = null;
+    shotObj.isPostTime = false;
     shotObj.distMm = evalRes.distMm;
     shotObj.color = evalRes.color;
     shotObj.totalTime = Number(totalTime.toFixed(2));
     shotObj.profile = evalRes.profile;
+    shotObj.stageId = stage ? stage.id : null;
+    shotObj.seriesIndex = analyticsState.fourColors.active
+      ? analyticsState.fourColors.seriesIndex
+      : (stage ? exam.seriesIndex : 0);
+
+    let routineCompleted = false;
+    let seriesStringCompleted = false;
+
+    if (evalRes.profile === 'CORES_360' && analyticsState.fourColors.active) {
+      routineCompleted = applyFourColorsRoutineToShot(shotObj, evalRes, { ...options, nowMs: now });
+    } else if (stage && stage.profile === 'SILHUETA_360') {
+      const isPostTime = !!(
+        options.isPostTime ||
+        shotObj.isPostTime ||
+        (exam.overtimeTriggered && exam.postTimeWindowOpen)
+      );
+      if (isPostTime) {
+        shotObj.actualZone = evalRes.zone;
+        shotObj.zone = 'PÓS';
+        shotObj.points = 0;
+        shotObj.penaltyPoints = 0;
+        shotObj.penaltyReason = 'POS_TEMPO';
+        shotObj.isPostTime = true;
+        shotObj.color = ZONE_COLORS['PÓS'];
+      }
+      exam.seriesShotsCount += 1;
+      if (exam.seriesShotsCount >= stage.shotsPerSeries) {
+        clearExamTimers();
+        if (exam.seriesTimerActive && exam.seriesStartTimeMs > 0) {
+          exam.seriesElapsedAccumSec += Math.max(0, (now - exam.seriesStartTimeMs) / 1000);
+        }
+        exam.seriesTimerActive = false;
+        if (exam.seriesIndex < stage.seriesCount - 1) {
+          exam.seriesIndex += 1;
+          exam.seriesShotsCount = 0;
+          exam.overtimeTriggered = false;
+          exam.postTimeWindowOpen = false;
+          exam.remainingSeconds = exam.parTimeSec;
+          seriesStringCompleted = true;
+        } else {
+          routineCompleted = true;
+        }
+      }
+    }
 
     analyticsState.currentShots = allCurrentShots;
     analyticsState.elapsedSeconds = Math.max(analyticsState.elapsedSeconds, shotObj.totalTime);
 
     updateRoundKpisUI();
     updateAllCharts();
+    if (routineCompleted) {
+      if (getCurrentExamStage()) {
+        finalizeCurrentStage({ completed: true });
+      }
+      if (analyticsState.roundState === 'running') {
+        stopCurrentRound();
+      }
+    } else if (seriesStringCompleted && analyticsState.roundState === 'running') {
+      stopCurrentSeriesOnly();
+    }
     return shotObj;
+  }
+
+  function removeLastShots(count = 1) {
+    const removeCount = Math.max(0, Math.floor(Number(count) || 0));
+    if (removeCount === 0 || analyticsState.currentShots.length === 0) {
+      return [];
+    }
+    const actualRemove = Math.min(removeCount, analyticsState.currentShots.length);
+    const removed = analyticsState.currentShots.splice(
+      analyticsState.currentShots.length - actualRemove,
+      actualRemove
+    );
+    if (analyticsState.fourColors.active) {
+      analyticsState.fourColors.shotNumber = Math.max(0, analyticsState.fourColors.shotNumber - actualRemove);
+      analyticsState.fourColors.shotInSeries = Math.max(0, analyticsState.fourColors.shotInSeries - actualRemove);
+    }
+    analyticsState.exam.seriesShotsCount = Math.max(0, analyticsState.exam.seriesShotsCount - actualRemove);
+    updateRoundKpisUI();
+    updateAllCharts();
+    return removed;
   }
 
   function syncShotsFromApp(shots) {
@@ -1039,102 +3179,128 @@
     const isDark = typeof document !== 'undefined' && document.body.classList.contains('dark-mode');
     return isDark ? {
       isDark: true,
-      bg: '#212b36',
-      surface: '#161c24',
-      text: '#f1f5f9',
-      muted: '#919eab',
-      border: '#374151',
-      splitLine: '#2d3748',
-      accent: '#4caf50',
-      blue: '#3b82f6',
-      amber: '#f59e0b',
-      red: '#ef4444'
+      bg: '#171821',
+      cardBg: '#21222D',
+      surface: '#1D1E26',
+      track: '#2B2B36',
+      text: '#E8E8E8',
+      textStrong: '#FFFFFF',
+      muted: '#87888C',
+      border: '#2C2D33',
+      borderStrong: '#4D4D59',
+      splitLine: 'rgba(255, 255, 255, 0.06)',
+      accent: '#A9DFD8',
+      accentHover: '#73CABE',
+      amber: '#FCB859',
+      cyan: '#56C6F6',
+      coral: '#F66B79',
+      neutralSeries: '#6D6D7A',
+      neutralSoft: '#4D4D59',
+      impactText: '#171821'
     } : {
       isDark: false,
-      bg: '#ffffff',
-      surface: '#f8fafc',
-      text: '#1a1a1a',
-      muted: '#666666',
-      border: '#cbd5e1',
-      splitLine: '#e2e8f0',
-      accent: '#4caf50',
-      blue: '#2563eb',
-      amber: '#f59e0b',
-      red: '#d32f2f'
+      bg: '#FFFFFF',
+      cardBg: '#FFFFFF',
+      surface: '#EFEFF6',
+      track: '#E2E3EE',
+      text: '#2B2B36',
+      textStrong: '#171821',
+      muted: '#6D6D7A',
+      border: '#E4E5EF',
+      borderStrong: '#CAC9D7',
+      splitLine: 'rgba(23, 24, 33, 0.08)',
+      accent: '#008572',
+      accentHover: '#007662',
+      amber: '#D97706',
+      cyan: '#0284C7',
+      coral: '#E11D48',
+      neutralSeries: '#6D6D7A',
+      neutralSoft: '#CAC9D7',
+      impactText: '#FFFFFF'
     };
   }
 
-  function makeCirclePoints(cx, cy, r, steps = 48) {
+  function makeEllipsePoints(cx, cy, rx, ry, steps = 48) {
     const pts = [];
     for (let i = 0; i <= steps; i++) {
       const a = (i / steps) * Math.PI * 2;
-      pts.push([Number((cx + Math.cos(a) * r).toFixed(1)), Number((cy + Math.sin(a) * r).toFixed(1))]);
+      pts.push([Number((cx + Math.cos(a) * rx).toFixed(1)), Number((cy + Math.sin(a) * ry).toFixed(1))]);
     }
     return pts;
+  }
+
+  function makeCirclePoints(cx, cy, r, steps = 48) {
+    return makeEllipsePoints(cx, cy, r, r, steps);
   }
 
   function buildTargetMapOption(shots, palette) {
     const profile = getActiveProfile();
     const area = analyticsState.recognizedArea;
     const center = (area && area.profile === profile) ? area.center : getDefaultCenter(profile);
-    const guideSeries = [];
-
-    const addPolyLine = (name, pts, color, width, dashType) => {
-      const closed = pts.slice();
-      if (closed.length > 0 && (closed[0][0] !== closed[closed.length - 1][0] || closed[0][1] !== closed[closed.length - 1][1])) {
-        closed.push(closed[0]);
+    const shapes = getCanonicalTargetShapes(profile, center, area, palette);
+    const guideSeries = shapes.map((s) => {
+      const pts = s.kind === 'ellipse'
+        ? makeEllipsePoints(s.cx, s.cy, s.rx, s.ry)
+        : s.pts.slice();
+      if (pts.length > 0 && (pts[0][0] !== pts[pts.length - 1][0] || pts[0][1] !== pts[pts.length - 1][1])) {
+        pts.push(pts[0]);
       }
-      guideSeries.push({
-        name,
+      return {
+        name: s.name,
         type: 'line',
-        data: closed,
+        data: pts,
         symbol: 'none',
         silent: true,
         animation: false,
-        lineStyle: { color, width, type: dashType || 'solid' }
-      });
-    };
+        lineStyle: { color: s.color, width: s.width, type: s.dash || 'solid' }
+      };
+    });
 
-    if (profile === 'IPSC') {
-      addPolyLine('IPSC D', IPSC_POLYGONS.bodyD, palette.amber, 1.8, 'dashed');
-      addPolyLine('IPSC C', IPSC_POLYGONS.bodyC, palette.blue, 1.8, 'dashed');
-      addPolyLine('IPSC A', IPSC_POLYGONS.bodyA, palette.accent, 2.2, 'solid');
-      addPolyLine('Cabeça D', IPSC_POLYGONS.headD, palette.amber, 1.5, 'dashed');
-      addPolyLine('Cabeça A', IPSC_POLYGONS.headA, palette.accent, 2, 'solid');
-    } else if (profile === 'IDPA') {
-      addPolyLine('IDPA -3', IDPA_GEOM.bodyD, palette.amber, 1.8, 'dashed');
-      addPolyLine('IDPA -1', IDPA_GEOM.bodyC, palette.blue, 1.8, 'dashed');
-      addPolyLine('IDPA -0', makeCirclePoints(IDPA_GEOM.chestCircle.cx, IDPA_GEOM.chestCircle.cy, IDPA_GEOM.chestCircle.r), palette.accent, 2.2, 'solid');
-      addPolyLine('Cabeça -0', IDPA_GEOM.headA, palette.accent, 2, 'solid');
-    } else {
-      const rings = profile === 'B27' ? CONCENTRIC_B27_RINGS : CONCENTRIC_A4_RINGS;
-      rings.forEach((ring, idx) => {
-        const col = idx <= 1 ? palette.accent : (idx <= 3 ? palette.blue : palette.amber);
-        addPolyLine(`Anel ${ring.zone}`, makeCirclePoints(center.x, center.y, ring.r), col, idx === 1 ? 2 : 1.4, idx === 0 ? 'solid' : 'dashed');
+    const shotPoints = (shots || []).map((s, idx) => {
+      const isPenalty = s.zone === 'ERR' || s.zone === 'PÓS' || s.zone === 'POS';
+      const dotColor = isPenalty
+        ? (ZONE_COLORS[s.zone] || palette.coral)
+        : (profile === 'CORES_360' ? (ZONE_COLORS[s.zone] || palette.accent) : palette.accent);
+      return {
+        name: `#${idx + 1} (${s.zone || '?'})`,
+        value: [Number(s.x.toFixed(1)), Number(s.y.toFixed(1))],
+        shotNum: idx + 1,
+        zone: s.zone || '-',
+        pts: typeof s.points === 'number' ? s.points : 0,
+        penaltyReason: s.penaltyReason || null,
+        expectedColor: s.expectedColor || null,
+        split: Number(s.split) || 0,
+        distMm: s.distMm || 0,
+        itemStyle: {
+          color: dotColor,
+          borderColor: palette.bg,
+          borderWidth: 1.5
+        }
+      };
+    });
+
+    const colorblindSeries = [];
+    if (profile === 'CORES_360' && analyticsState.exam.colorblindMode) {
+      colorblindSeries.push({
+        name: 'Daltônico',
+        type: 'scatter',
+        silent: true,
+        symbolSize: 28,
+        data: CORES_360_QUADRANTS.map(q => ({
+          value: [q.cx, q.cy],
+          numLabel: FOUR_COLORS_META[q.code] ? FOUR_COLORS_META[q.code].numLabel : '',
+          itemStyle: { color: palette.bg, borderColor: q.hex, borderWidth: 1.5, opacity: 0.85 }
+        })),
+        label: {
+          show: true,
+          position: 'inside',
+          formatter: (p) => p.data.numLabel || '',
+          color: palette.textStrong,
+          fontSize: 13,
+          fontWeight: 700
+        }
       });
     }
-
-    if (area && area.bbox) {
-      const b = area.bbox;
-      addPolyLine('Área Reconhecida', [
-        [b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]
-      ], palette.accent, 1.5, 'dotted');
-    }
-
-    const shotPoints = (shots || []).map((s, idx) => ({
-      name: `#${idx + 1} (${s.zone || '?'})`,
-      value: [Number(s.x.toFixed(1)), Number(s.y.toFixed(1))],
-      shotNum: idx + 1,
-      zone: s.zone || '-',
-      pts: typeof s.points === 'number' ? s.points : 0,
-      split: Number(s.split) || 0,
-      distMm: s.distMm || 0,
-      itemStyle: {
-        color: ZONE_COLORS[s.zone] || palette.red,
-        borderColor: '#ffffff',
-        borderWidth: 2
-      }
-    }));
 
     const mpiData = [];
     if (shots && shots.length >= 2) {
@@ -1145,22 +3311,25 @@
 
     return {
       animation: false,
-      backgroundColor: palette.surface,
-      grid: { left: 10, right: 10, top: 10, bottom: 10 },
+      backgroundColor: 'transparent',
+      grid: { left: '3%', right: '3%', top: '3%', bottom: '3%', containLabel: false },
       tooltip: {
         trigger: 'item',
         backgroundColor: palette.bg,
         borderColor: palette.border,
         borderWidth: 1,
-        borderRadius: 4,
-        textStyle: { color: palette.text, fontFamily: '"Segoe UI", Roboto, Arial, sans-serif', fontSize: 12 },
+        borderRadius: 6,
+        textStyle: { color: palette.textStrong, fontFamily: CHART_FONT, fontSize: 12 },
         formatter: (params) => {
           if (params.seriesName === 'MPI') {
-            return `<strong>MPI (Centro Médio)</strong><br/>X: ${params.value[0]} | Y: ${params.value[1]}`;
+            return '<strong>MPI (Centro Médio)</strong>';
           }
           if (params.data && params.data.shotNum) {
             const d = params.data;
-            return `<strong>Tiro #${d.shotNum}</strong> | Zona <strong>${d.zone}</strong><br/>Pontos: ${d.pts} | Split: ${d.split.toFixed(2)}s<br/>Desvio: ${d.distMm} mm`;
+            const penTxt = d.penaltyReason === 'POS_TEMPO'
+              ? ' | PÓS-TEMPO'
+              : (d.penaltyReason === 'COR_ERRADA' ? ' | COR ERRADA' : '');
+            return `<strong>Tiro #${d.shotNum}</strong> | Zona <strong>${d.zone}</strong>${penTxt}<br/>Pontos: ${d.pts} | Split: ${d.split.toFixed(2)}s<br/>Desvio: ${d.distMm} mm`;
           }
           return '';
         }
@@ -1169,7 +3338,7 @@
         type: 'value',
         min: 0,
         max: TARGET_W,
-        axisLine: { lineStyle: { color: palette.border } },
+        axisLine: { lineStyle: { color: palette.splitLine } },
         splitLine: { lineStyle: { color: palette.splitLine, type: 'solid' } },
         axisLabel: { show: false },
         axisTick: { show: false }
@@ -1179,13 +3348,14 @@
         min: 0,
         max: TARGET_H,
         inverse: true,
-        axisLine: { lineStyle: { color: palette.border } },
+        axisLine: { lineStyle: { color: palette.splitLine } },
         splitLine: { lineStyle: { color: palette.splitLine, type: 'solid' } },
         axisLabel: { show: false },
         axisTick: { show: false }
       },
       series: [
         ...guideSeries,
+        ...colorblindSeries,
         {
           name: 'Impactos',
           type: 'scatter',
@@ -1195,7 +3365,7 @@
             show: true,
             position: 'inside',
             formatter: (p) => String(p.data.shotNum),
-            color: '#ffffff',
+            color: profile === 'CORES_360' ? '#171821' : palette.impactText,
             fontSize: 9,
             fontWeight: 700
           }
@@ -1205,124 +3375,160 @@
           type: 'scatter',
           data: mpiData,
           symbol: 'diamond',
-          symbolSize: 14,
-          itemStyle: { color: palette.amber, borderColor: palette.text, borderWidth: 2 }
+          symbolSize: 12,
+          itemStyle: { color: palette.amber, borderColor: palette.bg, borderWidth: 1.5 }
         }
       ]
     };
   }
 
+  // Medidor de Aproveitamento (%) 0..100 com corte oficial 60% (arco flat Nickelfox)
   function buildHfGaugeOption(summary, palette) {
-    const hfVal = Number(Math.min(12, Math.max(0, summary.hitFactor || 0)).toFixed(2));
+    const stage = getCurrentExamStage();
+    const rawPct = stage ? (summary.stageAccuracyPct || 0) : (summary.accuracyPct || 0);
+    const pctVal = Number(Math.min(100, Math.max(0, rawPct)).toFixed(1));
+    const hasShots = (summary && summary.shotCount > 0);
+    const passColor = palette.isDark ? '#6FC666' : '#008572';
+    const barColor = !hasShots ? palette.accent : (pctVal >= EXAM_PASS_THRESHOLD_PCT ? passColor : palette.coral);
     return {
       animation: true,
-      animationDurationUpdate: 250,
+      animationDurationUpdate: 220,
       backgroundColor: 'transparent',
       series: [{
         type: 'gauge',
         startAngle: 180,
         endAngle: 0,
-        center: ['50%', '72%'],
-        radius: '96%',
+        center: ['50%', '78%'],
+        radius: '112%',
         min: 0,
-        max: 12,
-        splitNumber: 6,
-        axisLine: {
-          lineStyle: {
-            width: 16,
-            color: [
-              [0.2, palette.red],
-              [0.45, palette.amber],
-              [0.7, palette.blue],
-              [1, palette.accent]
-            ]
-          }
+        max: 100,
+        itemStyle: {
+          color: barColor,
+          borderWidth: 0
+        },
+        progress: {
+          show: true,
+          roundCap: false,
+          width: 24
         },
         pointer: {
-          show: true,
-          length: '62%',
-          width: 5,
-          itemStyle: { color: palette.text }
+          show: false
         },
-        axisTick: { distance: -16, length: 5, lineStyle: { color: palette.bg, width: 1.5 } },
-        splitLine: { distance: -16, length: 16, lineStyle: { color: palette.bg, width: 2 } },
-        axisLabel: {
-          color: palette.muted,
-          distance: 20,
-          fontSize: 11,
-          fontWeight: 600,
-          fontFamily: '"Segoe UI", Roboto, Arial, sans-serif'
+        axisLine: {
+          roundCap: false,
+          lineStyle: {
+            width: 24,
+            color: [[0.592, palette.track], [0.608, palette.amber], [1, palette.track]]
+          }
         },
+        axisTick: { show: false },
+        splitLine: { show: false },
+        axisLabel: { show: false },
+        title: { show: false },
         detail: {
           valueAnimation: false,
-          formatter: () => `${(summary.hitFactor || 0).toFixed(2)}\nHIT FACTOR`,
-          color: palette.text,
-          fontSize: 18,
+          formatter: () => `${pctVal.toFixed(1)}%\nCORTE 60%`,
+          color: palette.textStrong,
+          fontSize: 22,
           fontWeight: 700,
-          lineHeight: 22,
-          offsetCenter: [0, '24%'],
-          fontFamily: '"Segoe UI", Roboto, Arial, sans-serif'
+          lineHeight: 24,
+          offsetCenter: [0, '-4%'],
+          fontFamily: CHART_FONT
         },
-        data: [{ value: hfVal }]
+        data: [{ value: pctVal }]
       }]
     };
   }
 
+  // Barras de Impactos e Penalidades (inclui ERR e PÓS em coral #F66B79)
   function buildZonesBarOption(summary, palette) {
     const profile = summary.profile || getActiveProfile();
-    const isTactical = profile === 'IPSC' || profile === 'IDPA';
-    const categories = isTactical
-      ? ['A', 'C', 'D', 'M']
-      : ['X/10', '9', '8', '7', '6', '5', 'M'];
-
     const zc = summary.zoneCounts || {};
-    const values = isTactical
-      ? [zc.A || 0, zc.C || 0, zc.D || 0, zc.M || 0]
-      : [(zc.X || 0) + (zc['10'] || 0), zc['9'] || 0, zc['8'] || 0, zc['7'] || 0, zc['6'] || 0, zc['5'] || 0, zc.M || 0];
+    const posCount = (zc['PÓS'] || 0) + (zc.POS || 0);
+    let categories;
+    let values;
+    let colors;
 
-    const colors = isTactical
-      ? [palette.accent, palette.blue, palette.amber, palette.red]
-      : [palette.accent, palette.blue, '#0284c7', palette.amber, '#ea580c', '#64748b', palette.red];
+    if (profile === 'IPSC' || profile === 'IDPA') {
+      categories = ['A', 'C', 'D', 'M'];
+      values = [zc.A || 0, zc.C || 0, zc.D || 0, zc.M || 0];
+      colors = [palette.accent, palette.cyan, palette.neutralSeries, palette.coral];
+    } else if (profile === 'OLIMPICO_360') {
+      categories = ['X/10', '9', '8', '7', '6', '5', '4', '3', '2', '1', 'M'];
+      values = [
+        (zc.X || 0) + (zc['10'] || 0),
+        zc['9'] || 0, zc['8'] || 0, zc['7'] || 0, zc['6'] || 0,
+        zc['5'] || 0, zc['4'] || 0, zc['3'] || 0, zc['2'] || 0, zc['1'] || 0,
+        zc.M || 0
+      ];
+      colors = [
+        palette.accent,
+        palette.cyan, palette.cyan,
+        palette.neutralSeries, palette.neutralSeries, palette.neutralSeries,
+        palette.neutralSoft, palette.neutralSoft, palette.neutralSoft, palette.neutralSoft,
+        palette.coral
+      ];
+    } else if (profile === 'CORES_360') {
+      categories = ['Y5', 'Y4', 'Y3', 'G5', 'G4', 'G3', 'R5', 'R4', 'R3', 'B5', 'B4', 'B3', 'ERR', 'PÓS', 'M'];
+      values = categories.map(k => (k === 'PÓS' ? posCount : (zc[k] || 0)));
+      colors = categories.map(k => ZONE_COLORS[k] || palette.neutralSeries);
+    } else if (profile === 'SILHUETA_360') {
+      categories = ['C5', 'C4', 'C3', 'T5', 'T4', 'T3', 'T2', 'T1', 'PÓS', 'M'];
+      values = categories.map(k => (k === 'PÓS' ? posCount : (zc[k] || 0)));
+      colors = categories.map(k => {
+        if (k === 'C5' || k === 'T5') return palette.accent;
+        if (k === 'C4' || k === 'T4') return palette.cyan;
+        if (k === 'M' || k === 'PÓS') return palette.coral;
+        return palette.neutralSeries;
+      });
+    } else {
+      categories = ['X/10', '9', '8', '7', '6', '5', 'M'];
+      values = [(zc.X || 0) + (zc['10'] || 0), zc['9'] || 0, zc['8'] || 0, zc['7'] || 0, zc['6'] || 0, zc['5'] || 0, zc.M || 0];
+      colors = [palette.accent, palette.cyan, palette.cyan, palette.neutralSeries, palette.neutralSoft, palette.borderStrong, palette.coral];
+    }
 
     return {
       animationDurationUpdate: 220,
       backgroundColor: 'transparent',
-      grid: { left: 32, right: 14, top: 28, bottom: 28 },
+      grid: { left: 26, right: 10, top: 24, bottom: 26 },
       tooltip: {
         trigger: 'axis',
-        axisPointer: { type: 'none' },
+        axisPointer: { type: 'shadow' },
         backgroundColor: palette.bg,
         borderColor: palette.border,
         borderWidth: 1,
-        borderRadius: 4,
-        textStyle: { color: palette.text, fontFamily: '"Segoe UI", Roboto, Arial, sans-serif', fontSize: 12 }
+        borderRadius: 6,
+        textStyle: { color: palette.textStrong, fontFamily: CHART_FONT, fontSize: 12 }
       },
       xAxis: {
         type: 'category',
         data: categories,
-        axisLine: { lineStyle: { color: palette.border } },
+        axisLine: { show: true, lineStyle: { color: palette.splitLine, width: 1 } },
         axisTick: { show: false },
-        axisLabel: { color: palette.text, fontWeight: 700, fontSize: 11 }
+        axisLabel: { color: palette.muted, fontWeight: 600, fontSize: 10, fontFamily: CHART_FONT }
       },
       yAxis: {
         type: 'value',
         minInterval: 1,
-        splitLine: { lineStyle: { color: palette.splitLine } },
-        axisLabel: { color: palette.muted, fontSize: 11 }
+        splitLine: { lineStyle: { color: palette.splitLine, width: 1 } },
+        axisLabel: { color: palette.muted, fontSize: 11, fontFamily: CHART_FONT }
       },
       series: [{
         type: 'bar',
-        barMaxWidth: 32,
+        barMaxWidth: 22,
+        showBackground: true,
+        backgroundStyle: { color: palette.track, borderRadius: 6 },
         data: values.map((v, i) => ({
           value: v,
-          itemStyle: { color: colors[i], borderRadius: [2, 2, 0, 0] }
+          itemStyle: { color: colors[i], borderRadius: 6 }
         })),
         label: {
           show: true,
           position: 'top',
-          color: palette.text,
-          fontWeight: 700,
-          fontSize: 12
+          color: palette.textStrong,
+          fontWeight: 600,
+          fontSize: 11,
+          fontFamily: CHART_FONT
         }
       }]
     };
@@ -1330,21 +3536,32 @@
 
   function normalizeRadarVector(summary) {
     if (!summary || summary.shotCount === 0) return [0, 0, 0, 0, 0];
-    const acc = summary.accuracyPct || 0;
-    const hfNorm = Math.min(100, ((summary.hitFactor || 0) / 8) * 100);
-    const avgSplit = summary.time > 0 ? summary.time / summary.shotCount : 0;
-    const speedNorm = avgSplit > 0 ? Math.max(0, Math.min(100, 100 - (avgSplit / 1.8) * 100)) : 50;
-    const grpNorm = summary.shotCount >= 2 ? Math.max(0, Math.min(100, 100 - (summary.meanRadius / 180) * 100)) : 70;
-    const ptsNorm = Math.min(100, (summary.points / Math.max(10, summary.shotCount * 8)) * 100);
+    const acc = typeof summary.stageAccuracyPct === 'number' && summary.stageMaxPoints > 0 && analyticsState.exam.mode !== 'TREINO_LIVRE'
+      ? summary.stageAccuracyPct
+      : (summary.accuracyPct || 0);
+    const zc = summary.zoneCounts || {};
+    const topCount = (zc.X || 0) + (zc['10'] || 0) + (zc.C5 || 0) + (zc.T5 || 0) +
+      (zc.Y5 || 0) + (zc.G5 || 0) + (zc.R5 || 0) + (zc.B5 || 0) + (zc.A || 0);
+    const highZonePct = Math.min(100, (topCount / summary.shotCount) * 100);
+    const penShots = (summary.wrongColorCount || 0) + (summary.postTimeCount || 0);
+    const compliancePct = Math.max(0, Math.min(100, ((summary.shotCount - penShots) / summary.shotCount) * 100));
+    const stage = getCurrentExamStage();
+    const parLimit = stage && stage.parTimeSec ? stage.parTimeSec * stage.seriesCount : 0;
+    const timeControlPct = parLimit > 0
+      ? Math.max(0, Math.min(100, 100 - ((summary.postTimeCount || 0) * 15) - Math.max(0, ((summary.time - parLimit) / parLimit) * 100)))
+      : (summary.postTimeCount > 0 ? Math.max(0, 100 - summary.postTimeCount * 15) : 90);
+    const avgSplit = summary.avgSplit > 0 ? summary.avgSplit : (summary.time > 0 ? summary.time / summary.shotCount : 0);
+    const cadencePct = avgSplit > 0 ? Math.max(0, Math.min(100, 100 - ((avgSplit - 0.35) / 2.2) * 100)) : 60;
     return [
       Number(acc.toFixed(1)),
-      Number(hfNorm.toFixed(1)),
-      Number(ptsNorm.toFixed(1)),
-      Number(speedNorm.toFixed(1)),
-      Number(grpNorm.toFixed(1))
+      Number(highZonePct.toFixed(1)),
+      Number(compliancePct.toFixed(1)),
+      Number(timeControlPct.toFixed(1)),
+      Number(cadencePct.toFixed(1))
     ];
   }
 
+  // Radar de Desempenho (Aproveitamento, Zonas Altas, Conformidade, Tempo, Cadência)
   function buildRadarOption(curSummary, prevSummary, palette) {
     const curVec = normalizeRadarVector(curSummary);
     const prevVec = normalizeRadarVector(prevSummary);
@@ -1353,114 +3570,122 @@
       animation: false,
       backgroundColor: 'transparent',
       legend: {
-        data: ['Rodada Atual', 'Rodada Anterior'],
+        data: ['Atual', 'Anterior'],
         bottom: 0,
-        itemWidth: 12,
-        itemHeight: 12,
-        textStyle: { color: palette.text, fontSize: 11, fontWeight: 600 }
+        itemWidth: 10,
+        itemHeight: 10,
+        textStyle: { color: palette.muted, fontSize: 11, fontWeight: 600, fontFamily: CHART_FONT }
       },
       tooltip: {
         trigger: 'item',
         backgroundColor: palette.bg,
         borderColor: palette.border,
         borderWidth: 1,
-        borderRadius: 4,
-        textStyle: { color: palette.text, fontFamily: '"Segoe UI", Roboto, Arial, sans-serif', fontSize: 12 }
+        borderRadius: 6,
+        textStyle: { color: palette.textStrong, fontFamily: CHART_FONT, fontSize: 12 }
       },
       radar: {
         center: ['50%', '46%'],
         radius: '64%',
         indicator: [
-          { name: 'Precisão', max: 100 },
-          { name: 'Hit Factor', max: 100 },
-          { name: 'Pontos', max: 100 },
-          { name: 'Velocidade', max: 100 },
-          { name: 'Agrupamento', max: 100 }
+          { name: 'Aproveit.', max: 100 },
+          { name: 'Zonas Altas', max: 100 },
+          { name: 'Conformidade', max: 100 },
+          { name: 'Tempo', max: 100 },
+          { name: 'Cadência', max: 100 }
         ],
-        axisName: { color: palette.text, fontWeight: 600, fontSize: 11 },
+        axisName: { color: palette.muted, fontWeight: 600, fontSize: 11, fontFamily: CHART_FONT },
         splitLine: { lineStyle: { color: palette.splitLine } },
-        splitArea: { areaStyle: { color: [palette.surface, palette.bg] } },
-        axisLine: { lineStyle: { color: palette.border } }
+        splitArea: { areaStyle: { color: ['transparent', palette.surface] } },
+        axisLine: { lineStyle: { color: palette.splitLine } }
       },
       series: [{
         type: 'radar',
         data: [
           {
             value: curVec,
-            name: 'Rodada Atual',
-            symbol: 'rect',
-            symbolSize: 6,
+            name: 'Atual',
+            symbol: 'circle',
+            symbolSize: 5,
             lineStyle: { color: palette.accent, width: 2 },
             itemStyle: { color: palette.accent },
             areaStyle: { color: palette.accent, opacity: 0.16 }
           },
           {
             value: prevVec,
-            name: 'Rodada Anterior',
+            name: 'Anterior',
             symbol: 'circle',
             symbolSize: 5,
-            lineStyle: { color: palette.blue, width: 2, type: 'dashed' },
-            itemStyle: { color: palette.blue },
-            areaStyle: { color: palette.blue, opacity: 0.1 }
+            lineStyle: { color: palette.amber, width: 2, type: 'dashed' },
+            itemStyle: { color: palette.amber },
+            areaStyle: { color: palette.amber, opacity: 0.10 }
           }
         ]
       }]
     };
   }
 
+  // Evolução por Etapa / Série (% Aproveitamento vs. Corte 60% e Tempo utilizado)
   function buildEvolutionOption(history, curSummary, palette) {
     const list = (history || []).slice();
+    const curStage = getCurrentExamStage();
     if (curSummary && curSummary.shotCount > 0) {
       const hasCur = list.some(r => r.roundNumber === analyticsState.roundNumber);
       if (!hasCur) {
         list.push({
           roundNumber: analyticsState.roundNumber,
-          hitFactor: curSummary.hitFactor,
+          stageLabel: curStage ? curStage.shortLabel : null,
+          accuracyPct: curStage ? curSummary.stageAccuracyPct : curSummary.accuracyPct,
           time: curSummary.time,
           points: curSummary.points
         });
       }
     }
 
-    const labels = list.map(r => `R${r.roundNumber}`);
-    const hfData = list.map(r => r.hitFactor);
-    const timeData = list.map(r => r.time);
+    const labels = list.map(r => r.stageLabel ? r.stageLabel : `R${r.roundNumber}`);
+    const pctData = list.map(r => Number((r.accuracyPct || 0).toFixed(1)));
+    const timeData = list.map(r => Number((r.time || 0).toFixed(2)));
 
     return {
       animationDurationUpdate: 220,
       backgroundColor: 'transparent',
       legend: {
-        data: ['Hit Factor', 'Tempo (s)'],
+        data: ['Aproveitamento (%)', 'Tempo (s)'],
         top: 0,
-        textStyle: { color: palette.text, fontSize: 11, fontWeight: 600 }
+        textStyle: { color: palette.muted, fontSize: 11, fontWeight: 600, fontFamily: CHART_FONT }
       },
       tooltip: {
         trigger: 'axis',
+        axisPointer: { type: 'line', lineStyle: { color: palette.amber } },
         backgroundColor: palette.bg,
         borderColor: palette.border,
         borderWidth: 1,
-        borderRadius: 4,
-        textStyle: { color: palette.text, fontFamily: '"Segoe UI", Roboto, Arial, sans-serif', fontSize: 12 }
+        borderRadius: 6,
+        textStyle: { color: palette.textStrong, fontFamily: CHART_FONT, fontSize: 12 }
       },
-      grid: { left: 38, right: 38, top: 34, bottom: 26 },
+      grid: { left: 38, right: 36, top: 34, bottom: 26 },
       xAxis: {
         type: 'category',
         data: labels.length > 0 ? labels : ['R1'],
-        axisLine: { lineStyle: { color: palette.border } },
-        axisLabel: { color: palette.text, fontWeight: 600, fontSize: 11 }
+        axisLine: { lineStyle: { color: palette.splitLine, width: 1 } },
+        axisTick: { show: false },
+        axisLabel: { color: palette.muted, fontWeight: 600, fontSize: 11, fontFamily: CHART_FONT }
       },
       yAxis: [
         {
           type: 'value',
-          name: 'HF',
-          nameTextStyle: { color: palette.accent, fontSize: 10, fontWeight: 700 },
+          name: '%',
+          min: 0,
+          max: 100,
+          nameTextStyle: { color: palette.accent, fontSize: 10, fontWeight: 600 },
           splitLine: { lineStyle: { color: palette.splitLine } },
           axisLabel: { color: palette.muted, fontSize: 11 }
         },
         {
           type: 'value',
           name: 's',
-          nameTextStyle: { color: palette.blue, fontSize: 10, fontWeight: 700 },
+          min: 0,
+          nameTextStyle: { color: palette.amber, fontSize: 10, fontWeight: 600 },
           splitLine: { show: false },
           axisLabel: { color: palette.muted, fontSize: 11 }
         }
@@ -1470,28 +3695,132 @@
           name: 'Tempo (s)',
           type: 'bar',
           yAxisIndex: 1,
-          barMaxWidth: 22,
+          barMaxWidth: 20,
           data: timeData.length > 0 ? timeData : [0],
-          itemStyle: { color: palette.blue, opacity: 0.72, borderRadius: [2, 2, 0, 0] }
+          itemStyle: { color: palette.track, borderColor: palette.amber, borderWidth: 1, borderRadius: 6 }
         },
         {
-          name: 'Hit Factor',
+          name: 'Aproveitamento (%)',
           type: 'line',
           smooth: false,
-          symbol: 'rect',
-          symbolSize: 7,
-          data: hfData.length > 0 ? hfData : [0],
-          lineStyle: { color: palette.accent, width: 2.5 },
-          itemStyle: { color: palette.accent }
+          symbol: 'circle',
+          symbolSize: 5,
+          data: pctData.length > 0 ? pctData : [0],
+          lineStyle: { color: palette.accent, width: 2 },
+          itemStyle: { color: palette.accent },
+          areaStyle: { color: palette.accent, opacity: 0.12 },
+          markLine: {
+            symbol: 'none',
+            silent: true,
+            label: {
+              show: true,
+              position: 'insideEndTop',
+              formatter: 'Corte 60%',
+              color: palette.coral,
+              fontSize: 10,
+              fontWeight: 600,
+              fontFamily: CHART_FONT
+            },
+            lineStyle: { color: palette.coral, type: 'dashed', width: 1.5 },
+            data: [{ yAxis: EXAM_PASS_THRESHOLD_PCT }]
+          }
         }
       ]
     };
   }
 
+  function buildSplitsTimelineOption(shots, palette) {
+    const list = Array.isArray(shots) ? shots : [];
+    const labels = list.map((_, idx) => `T${idx + 1}`);
+    const splits = list.map((s) => {
+      const val = Number(s && s.split);
+      return Number.isFinite(val) && val >= 0 ? Number(val.toFixed(2)) : 0;
+    });
+    const splitItems = list.map((s, idx) => {
+      const isPen = s && (s.zone === 'ERR' || s.zone === 'PÓS' || s.zone === 'POS');
+      return {
+        value: splits[idx],
+        itemStyle: { color: isPen ? palette.coral : palette.accent, borderRadius: [6, 6, 0, 0] }
+      };
+    });
+    const validSplits = splits.filter((v) => v > 0);
+    const avgSplit = validSplits.length > 0
+      ? Number((validSplits.reduce((acc, v) => acc + v, 0) / validSplits.length).toFixed(2))
+      : 0;
+
+    return {
+      animationDurationUpdate: 220,
+      backgroundColor: 'transparent',
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(169, 223, 216, 0.08)' } },
+        backgroundColor: palette.bg,
+        borderColor: palette.border,
+        borderWidth: 1,
+        borderRadius: 6,
+        textStyle: { color: palette.textStrong, fontFamily: CHART_FONT, fontSize: 12 },
+        formatter: (params) => {
+          const item = Array.isArray(params) ? params[0] : params;
+          if (!item) return '';
+          return `${item.name}: <strong>${Number(item.value || 0).toFixed(2)}s</strong>`;
+        }
+      },
+      grid: { left: 42, right: 20, top: 28, bottom: 26 },
+      xAxis: {
+        type: 'category',
+        data: labels.length > 0 ? labels : ['T1'],
+        axisLine: { lineStyle: { color: palette.splitLine, width: 1 } },
+        axisTick: { show: false },
+        axisLabel: { color: palette.muted, fontWeight: 600, fontSize: 11, fontFamily: CHART_FONT }
+      },
+      yAxis: {
+        type: 'value',
+        name: 's',
+        min: 0,
+        nameTextStyle: { color: palette.muted, fontSize: 10, fontWeight: 600 },
+        splitLine: { lineStyle: { color: palette.splitLine } },
+        axisLabel: { color: palette.muted, fontSize: 11 }
+      },
+      series: [
+        {
+          name: 'Split (s)',
+          type: 'bar',
+          barMaxWidth: 24,
+          data: splitItems.length > 0 ? splitItems : [0],
+          markLine: avgSplit > 0 ? {
+            symbol: 'none',
+            label: {
+              show: true,
+              position: 'insideEndTop',
+              formatter: `Média ${avgSplit.toFixed(2)}s`,
+              color: palette.amber,
+              fontSize: 10,
+              fontWeight: 600,
+              fontFamily: CHART_FONT
+            },
+            lineStyle: { color: palette.amber, type: 'dashed', width: 1.5 },
+            data: [{ yAxis: avgSplit }]
+          } : undefined
+        }
+      ]
+    };
+  }
+
+  function isStatsTabVisible() {
+    if (typeof document === 'undefined') return false;
+    const statsPanel = document.getElementById('panel-stats');
+    if (!statsPanel) return true;
+    if (statsPanel.classList && statsPanel.classList.contains('is-hidden-module')) return false;
+    if (statsPanel.classList && !statsPanel.classList.contains('active-tab')) {
+      return typeof document.querySelector === 'function' ? !document.querySelector('.tab-card.active-tab') : true;
+    }
+    return true;
+  }
+
   function ensureChartInstance(key, elementId) {
     if (typeof document === 'undefined' || typeof echarts === 'undefined') return null;
     const el = document.getElementById(elementId);
-    if (!el) return null;
+    if (!el || el.clientWidth === 0 || el.clientHeight === 0) return null;
     if (!analyticsState.charts[key] || analyticsState.charts[key].isDisposed()) {
       analyticsState.charts[key] = echarts.init(el, null, { renderer: 'canvas' });
     }
@@ -1499,9 +3828,9 @@
   }
 
   function updateAllCharts() {
+    updateStatsPanelUI();
     if (typeof document === 'undefined' || typeof echarts === 'undefined') return;
-    const statsPanel = document.getElementById('panel-stats');
-    if (statsPanel && statsPanel.classList.contains('is-hidden-module')) return;
+    if (!isStatsTabVisible()) return;
     const palette = getChartPalette();
     const curSummary = computeRoundSummary(analyticsState.currentShots, analyticsState.elapsedSeconds);
     const prevSummary = analyticsState.previousRound || null;
@@ -1520,13 +3849,56 @@
 
     const cEvo = ensureChartInstance('roundsEvolution', 'chart-rounds-evolution');
     if (cEvo) cEvo.setOption(buildEvolutionOption(analyticsState.roundsHistory, curSummary, palette), true);
+
+    const cSplits = ensureChartInstance('splitsTimeline', 'chart-splits-timeline');
+    if (cSplits) cSplits.setOption(buildSplitsTimelineOption(analyticsState.currentShots, palette), true);
   }
 
   function resizeAllCharts() {
-    Object.values(analyticsState.charts).forEach((chart) => {
-      if (chart && !chart.isDisposed()) {
-        try { chart.resize(); } catch (e) {}
+    if (!isStatsTabVisible()) return;
+    const charts = Object.values(analyticsState.charts);
+    const measurements = [];
+
+    // Fase 1: Leitura em lote das dimensões reais para evitar layout thrashing
+    for (let i = 0; i < charts.length; i++) {
+      const chart = charts[i];
+      if (!chart || (typeof chart.isDisposed === 'function' && chart.isDisposed())) continue;
+      const dom = typeof chart.getDom === 'function' ? chart.getDom() : null;
+      const width = dom ? dom.clientWidth : undefined;
+      const height = dom ? dom.clientHeight : undefined;
+      measurements.push({ chart, dom, width, height });
+    }
+
+    // Fase 2: Redimensionamento em lote dos 6 gráficos Apache ECharts
+    for (let i = 0; i < measurements.length; i++) {
+      const item = measurements[i];
+      try {
+        if (item.dom) {
+          if (item.width > 0 && item.height > 0) {
+            item.chart.resize({ width: item.width, height: item.height });
+          }
+        } else {
+          item.chart.resize();
+        }
+      } catch (e) {}
+    }
+  }
+
+  function scheduleChartResize() {
+    if (typeof requestAnimationFrame !== 'function') {
+      resizeAllCharts();
+      return;
+    }
+    if (analyticsState.resizeRafId !== null) {
+      if (typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(analyticsState.resizeRafId);
+      } else {
+        return;
       }
+    }
+    analyticsState.resizeRafId = requestAnimationFrame(() => {
+      analyticsState.resizeRafId = null;
+      resizeAllCharts();
     });
   }
 
@@ -1536,28 +3908,41 @@
     if (!tbody) return;
     const rows = analyticsState.roundsHistory.slice().reverse();
     if (rows.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="6" class="empty-row">Nenhuma rodada encerrada</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="7" class="empty-row">Nenhuma rodada encerrada</td></tr>';
       return;
     }
-    tbody.innerHTML = rows.map(r => `
+    tbody.innerHTML = rows.map((r) => {
+      const pct = Math.max(0, Math.min(100, Number(r.accuracyPct || 0)));
+      const isPass = r.disqualified ? false : (typeof r.approved === 'boolean' ? r.approved : pct >= EXAM_PASS_THRESHOLD_PCT);
+      const statusText = r.disqualified ? 'ELIMINADO' : (isPass ? 'APTO' : 'INAPTO');
+      const chipCls = r.disqualified || !isPass ? 'hf-chip status-fail' : 'hf-chip status-pass';
+      const fillCls = isPass ? 'progress-fill' : 'progress-fill is-fail';
+      const stageCol = r.stageLabel ? r.stageLabel : `R${r.roundNumber}`;
+      const modeCol = r.examMode && EXAM_MODES[r.examMode]
+        ? `${EXAM_MODES[r.examMode].shortLabel} · ${r.profile}`
+        : r.profile;
+      const ptsCol = r.maxPoints ? `${r.points}/${r.maxPoints}` : String(r.points);
+      return `
       <tr>
-        <td><strong>R${r.roundNumber}</strong></td>
-        <td>${r.profile}</td>
+        <td><strong>${stageCol}</strong></td>
+        <td>${modeCol}</td>
         <td>${r.shotCount}</td>
-        <td><strong>${r.points}</strong></td>
+        <td><strong>${ptsCol}</strong></td>
+        <td>
+          <div class="progress-cell">
+            <div class="progress-track"><div class="${fillCls}" style="width:${pct.toFixed(0)}%;"></div></div>
+            <span>${pct.toFixed(0)}%</span>
+          </div>
+        </td>
         <td>${Number(r.time).toFixed(2)}s</td>
-        <td><strong style="color:#4caf50;">${Number(r.hitFactor).toFixed(2)}</strong></td>
+        <td><span class="${chipCls}">${statusText}</span></td>
       </tr>
-    `).join('');
+    `;
+    }).join('');
   }
 
   function updateRecognitionBadgeUI() {
-    if (typeof document === 'undefined') return;
-    const badge = document.getElementById('target-recognition-info');
-    const area = analyticsState.recognizedArea;
-    if (badge && area) {
-      badge.innerText = `${area.label} | Área ${area.areaPct}% (${area.widthMm}x${area.heightMm}mm)`;
-    }
+    // Badge #target-recognition-info removido na Etapa 1; analyticsState.recognizedArea mantido para cálculo de zonas.
   }
 
   function initUI(callbacks = {}) {
@@ -1566,14 +3951,92 @@
 
     if (typeof document === 'undefined') return;
 
-    const btnStart = document.getElementById('btn-start-round');
-    if (btnStart) btnStart.addEventListener('click', startOrStopRound);
-
-    const btnNew = document.getElementById('btn-new-round');
-    if (btnNew) btnNew.addEventListener('click', () => archiveAndPrepareNextRound(true));
+    const btnMasterStart = document.getElementById('btn-master-start');
+    if (btnMasterStart) {
+      btnMasterStart.addEventListener('click', () => {
+        if (btnMasterStart.dataset.justDragged === '1') {
+          btnMasterStart.dataset.justDragged = '0';
+          return;
+        }
+        startOrStopRound();
+      });
+    }
 
     const btnResetRounds = document.getElementById('btn-reset-rounds');
     if (btnResetRounds) btnResetRounds.addEventListener('click', resetAllRounds);
+
+    const examModeSel = document.getElementById('exam-mode-select');
+    if (examModeSel) {
+      examModeSel.value = analyticsState.exam.mode;
+      examModeSel.addEventListener('change', (e) => {
+        setExamMode(e.target.value || 'TREINO_LIVRE');
+        if (typeof analyticsState.callbacks.onExamModeChanged === 'function') {
+          analyticsState.callbacks.onExamModeChanged(analyticsState.exam.mode);
+        }
+      });
+    }
+
+    const silhuetaSplitSel = document.getElementById('silhueta-split-select');
+    if (silhuetaSplitSel) {
+      silhuetaSplitSel.value = analyticsState.exam.silhuetaSplitMode;
+      silhuetaSplitSel.addEventListener('change', (e) => {
+        setSilhuetaSplitMode(e.target.value || '2x5');
+      });
+    }
+
+    const chkColorblind = document.getElementById('chk-colorblind-mode');
+    if (chkColorblind) {
+      chkColorblind.checked = !!analyticsState.exam.colorblindMode;
+      chkColorblind.addEventListener('change', (e) => {
+        setColorblindMode(!!e.target.checked);
+      });
+    }
+
+    const stageBar = document.getElementById('exam-stage-bar');
+    if (stageBar) {
+      stageBar.addEventListener('click', (e) => {
+        const pill = e.target && e.target.closest ? e.target.closest('[data-stage-idx]') : null;
+        if (!pill) return;
+        const idx = Number(pill.getAttribute('data-stage-idx'));
+        if (Number.isInteger(idx) && analyticsState.roundState !== 'running') {
+          selectExamStage(idx);
+        }
+      });
+    }
+
+    const btnNextStage = document.getElementById('btn-next-stage');
+    if (btnNextStage) {
+      btnNextStage.addEventListener('click', () => {
+        if (analyticsState.roundState === 'running') {
+          stopCurrentRound();
+        }
+        advanceExamStage();
+      });
+    }
+
+    const btnPane = document.getElementById('btn-register-pane');
+    if (btnPane) {
+      btnPane.addEventListener('click', () => {
+        const entry = registerMalfunction('Incidente de tiro (pane)');
+        if (entry && typeof analyticsState.callbacks.onMalfunction === 'function') {
+          analyticsState.callbacks.onMalfunction(entry);
+        }
+      });
+    }
+
+    const btnElim = document.getElementById('btn-eliminate-safety');
+    if (btnElim) {
+      btnElim.addEventListener('click', () => {
+        const confirmed = typeof window !== 'undefined' && typeof window.confirm === 'function'
+          ? window.confirm('Confirmar eliminação por infração de segurança / disparo acidental?')
+          : true;
+        if (!confirmed) return;
+        const evalRes = eliminateForSafety('Infração de segurança / Disparo acidental');
+        if (typeof analyticsState.callbacks.onSafetyElimination === 'function') {
+          analyticsState.callbacks.onSafetyElimination(evalRes);
+        }
+      });
+    }
 
     const profileSel = document.getElementById('target-profile-select');
     if (profileSel) {
@@ -1581,6 +4044,11 @@
         analyticsState.profileOverride = e.target.value || 'AUTO';
         analyticsState.recognizedArea.profile = getActiveProfile();
         analyticsState.recognizedArea.label = getProfileLabel(analyticsState.recognizedArea.profile);
+        if (getActiveProfile() !== 'CORES_360') {
+          resetFourColorsState(false);
+        } else {
+          updateFourColorsBannerUI();
+        }
         persistRounds();
         syncShotsFromApp(analyticsState.currentShots);
         updateRecognitionBadgeUI();
@@ -1611,11 +4079,20 @@
       });
     }
 
-    window.addEventListener('resize', () => {
-      requestAnimationFrame(resizeAllCharts);
-    });
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('resize', scheduleChartResize);
+    }
+
+    const statsPanelEl = document.getElementById('panel-stats');
+    const targetMapEl = document.getElementById('chart-target-map');
+    if ((statsPanelEl || targetMapEl) && typeof ResizeObserver !== 'undefined' && !analyticsState.statsResizeObserver) {
+      analyticsState.statsResizeObserver = new ResizeObserver(scheduleChartResize);
+      if (statsPanelEl) analyticsState.statsResizeObserver.observe(statsPanelEl);
+      if (targetMapEl) analyticsState.statsResizeObserver.observe(targetMapEl);
+    }
 
     updateRecognitionBadgeUI();
+    updateFourColorsBannerUI();
     updateRoundKpisUI();
     renderRoundsHistoryTable();
     updateAllCharts();
@@ -1625,26 +4102,67 @@
     TARGET_W,
     TARGET_H,
     ZONE_COLORS,
+    EXAM_MODES,
+    EXAM_PASS_THRESHOLD_PCT,
+    EXAM_PENALTY_POINTS,
+    FOUR_COLORS_META,
     analyzeTargetImageData,
     scanTargetArea,
     evaluateShotZone,
     drawTargetZonesOverlay,
+    drawExamColorblindOverlay,
+    drawCanonicalTarget,
+    drawCanonicalShotsAndMpi,
     computeRoundSummary,
+    createFourColorsRoutine,
+    startFourColorsRoutine,
+    isInputBlocked,
+    getFourColorsState: () => analyticsState.fourColors,
+    getExamModes: () => EXAM_MODES,
+    getExamState: () => analyticsState.exam,
+    getCurrentExamStage,
+    setExamMode,
+    setSilhuetaSplitMode,
+    setColorblindMode,
+    selectExamStage,
+    advanceExamStage,
+    finalizeCurrentStage,
+    evaluateExamStatus,
+    registerMalfunction,
+    eliminateForSafety,
+    checkParTimeExpiration,
+    closePostTimeWindow,
+    updateFourColorsBannerUI,
     startOrStopRound,
+    toggleStart: startOrStopRound,
+    atualizarBotaoStart,
     stopCurrentRound,
     archiveAndPrepareNextRound,
     resetAllRounds,
     enrichAndRecordShot,
+    removeLastShots,
     syncShotsFromApp,
     updateAllCharts,
     resizeAllCharts,
+    scheduleChartResize,
     renderRoundsHistoryTable,
-    onTabChange: () => {
+    onTabChange: (tabClass) => {
+      const normalized = String(tabClass || '');
+      if (normalized && normalized !== 'tab-estatisticas' && normalized !== 'estatisticas') {
+        return;
+      }
+      const runUpdateAndResize = () => {
+        if (analyticsState.resizeRafId !== null && typeof cancelAnimationFrame === 'function') {
+          cancelAnimationFrame(analyticsState.resizeRafId);
+          analyticsState.resizeRafId = null;
+        }
+        updateAllCharts();
+        resizeAllCharts();
+      };
       if (typeof requestAnimationFrame === 'function') {
-        requestAnimationFrame(() => {
-          updateAllCharts();
-          resizeAllCharts();
-        });
+        requestAnimationFrame(runUpdateAndResize);
+      } else {
+        runUpdateAndResize();
       }
     },
     onThemeChange: () => {

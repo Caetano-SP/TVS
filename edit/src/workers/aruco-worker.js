@@ -15,6 +15,13 @@ try {
 }
 
 const detector = typeof ArUcoUniversalDetector !== "undefined" ? new ArUcoUniversalDetector() : null;
+let calibrationFrameSeq = 0;
+
+function nowMs() {
+  return typeof performance !== "undefined" && typeof performance.now === "function"
+    ? performance.now()
+    : Date.now();
+}
 
 function replyWithBuffer(msg, buffer) {
   if (buffer instanceof ArrayBuffer && buffer.byteLength > 0) {
@@ -25,23 +32,156 @@ function replyWithBuffer(msg, buffer) {
   }
 }
 
+function detectForMode(rgbaData, width, height, targetSize, mode, expectedDictionary) {
+  const isWatchdog = mode === "watchdog";
+  const origCascade = detector.searchCascade;
+  const prevDict = detector.activeDictionaryName;
+
+  if (isWatchdog && expectedDictionary && detector.dictionaries && detector.dictionaries[expectedDictionary]) {
+    detector.searchCascade = [expectedDictionary];
+    detector.activeDictionaryName = expectedDictionary;
+  }
+
+  try {
+    const origMax = Math.max(width, height);
+    if (isWatchdog) {
+      // Em watchdog, usa somente a escala ja validada (_lastGoodDim) quando disponivel para evitar escalar ate 1920px em oclusao parcial
+      const goodDim = detector._lastGoodDim;
+      if (goodDim && goodDim < origMax && typeof detector._downsample === "function") {
+        const scale = origMax / goodDim;
+        const ds = detector._downsample(rgbaData, width, height, scale);
+        return detector.detectMarkers(ds.buf, ds.w, ds.h).map(m => ({
+          id: m.id,
+          rotation: m.rotation,
+          dictionary: m.dictionary,
+          gridSize: m.gridSize,
+          bitErrors: 0,
+          avgSide: m.avgSide * scale,
+          corners: m.corners.map(c => ({ x: c.x * scale, y: c.y * scale })),
+          center: { x: m.center.x * scale, y: m.center.y * scale }
+        }));
+      }
+      if (goodDim && goodDim >= origMax) {
+        return detector.detectMarkers(rgbaData, width, height);
+      }
+      return detector.detectMarkersDownsampled(rgbaData, width, height, targetSize);
+    }
+
+    // Calibracao: em resolucoes > targetSize (ex. 1280x720), prioriza nivel 640px (2/3 dos frames)
+    // e executa piramide completa a cada 3o frame ou quando _lastGoodDim > targetSize.
+    calibrationFrameSeq += 1;
+    const shouldTryFastSingleScale =
+      origMax > targetSize &&
+      (!detector._lastGoodDim || detector._lastGoodDim <= targetSize) &&
+      (calibrationFrameSeq % 3 !== 0) &&
+      typeof detector._downsample === "function";
+
+    if (shouldTryFastSingleScale) {
+      const scale = origMax / targetSize;
+      const ds = detector._downsample(rgbaData, width, height, scale);
+      const fastMarkers = detector.detectMarkers(ds.buf, ds.w, ds.h).map(m => ({
+        id: m.id,
+        rotation: m.rotation,
+        dictionary: m.dictionary,
+        gridSize: m.gridSize,
+        bitErrors: 0,
+        avgSide: m.avgSide * scale,
+        corners: m.corners.map(c => ({ x: c.x * scale, y: c.y * scale })),
+        center: { x: m.center.x * scale, y: m.center.y * scale }
+      }));
+      if (fastMarkers.length >= 4) {
+        detector._lastGoodDim = targetSize;
+      }
+      return fastMarkers;
+    }
+
+    return detector.detectMarkersDownsampled(rgbaData, width, height, targetSize);
+  } finally {
+    detector.searchCascade = origCascade;
+    if (isWatchdog && prevDict && prevDict !== detector.activeDictionaryName) {
+      detector.activeDictionaryName = prevDict;
+    }
+  }
+}
+
+function pickDominantDictionary(rawMarkers, existingCache) {
+  const counts = new Map();
+  for (const m of rawMarkers) {
+    if (!m || !m.dictionary) continue;
+    counts.set(m.dictionary, (counts.get(m.dictionary) || 0) + 1);
+  }
+  let bestDict = rawMarkers[0].dictionary;
+  let bestScore = -1;
+  for (const [dict, count] of counts.entries()) {
+    let bonus = 0;
+    for (const entry of existingCache.values()) {
+      if (entry && entry.marker && entry.marker.dictionary === dict) bonus += 0.25;
+    }
+    const score = count + bonus;
+    if (score > bestScore) {
+      bestScore = score;
+      bestDict = dict;
+    }
+  }
+  return bestDict;
+}
+
 self.onmessage = function(e) {
   const { type, payload } = e.data;
 
   switch (type) {
     case "detect": {
+      const tStart = nowMs();
       const buf = payload && payload.buffer instanceof ArrayBuffer ? payload.buffer : null;
+      const requestId = payload && payload.requestId ? payload.requestId : 0;
+      const mode = payload && payload.mode ? payload.mode : "calibration";
+      const sentAt = payload && payload.sentAt ? payload.sentAt : 0;
+
       if (!detector || !payload || !buf) {
         replyWithBuffer({
           type: "detect-result",
-          payload: { markers: [], corners: null, markerCache: [] }
+          payload: {
+            markers: [],
+            corners: null,
+            markerCache: [],
+            requestId,
+            mode,
+            sentAt,
+            perf: { detectMs: 0, identifyMs: 0, workerTotalMs: 0 }
+          }
         }, buf);
         return;
       }
 
-      const { width, height, targetSize, markerCache, markerCacheTtlMs, now } = payload;
+      const { width, height, targetSize, markerCache, markerCacheTtlMs, now, expectedDictionary } = payload;
       const rgbaData = new Uint8ClampedArray(buf);
-      const rawMarkers = detector.detectMarkersDownsampled(rgbaData, width, height, targetSize);
+      const tDetect0 = nowMs();
+      const rawMarkers = detectForMode(rgbaData, width, height, targetSize, mode, expectedDictionary);
+      const tDetect1 = nowMs();
+
+      // Modo watchdog nao precisa manter nem serializar markerCache
+      if (mode === "watchdog") {
+        const directCorners = ArUcoUniversalDetector.identifyTargetCorners(rawMarkers, width, height);
+        const tEnd = nowMs();
+        replyWithBuffer({
+          type: "detect-result",
+          payload: {
+            markers: rawMarkers,
+            corners: directCorners,
+            rawCount: rawMarkers.length,
+            markerCache: [],
+            requestId,
+            mode,
+            sentAt,
+            perf: {
+              detectMs: +(tDetect1 - tDetect0).toFixed(2),
+              identifyMs: +(tEnd - tDetect1).toFixed(2),
+              workerTotalMs: +(tEnd - tStart).toFixed(2)
+            }
+          }
+        }, buf);
+        return;
+      }
 
       // Se o frame atual ja trouxe um quarteto valido, usa diretamente sem misturar cache antigo
       const directCorners = ArUcoUniversalDetector.identifyTargetCorners(rawMarkers, width, height);
@@ -50,22 +190,31 @@ self.onmessage = function(e) {
         rawMarkers.forEach(m => {
           freshCache.set(`${m.dictionary}:${m.id}`, { marker: m, lastSeen: now });
         });
+        const tEnd = nowMs();
         replyWithBuffer({
           type: "detect-result",
           payload: {
             markers: rawMarkers,
             corners: directCorners,
             rawCount: rawMarkers.length,
-            markerCache: Array.from(freshCache.entries())
+            markerCache: Array.from(freshCache.entries()),
+            requestId,
+            mode,
+            sentAt,
+            perf: {
+              detectMs: +(tDetect1 - tDetect0).toFixed(2),
+              identifyMs: +(tEnd - tDetect1).toFixed(2),
+              workerTotalMs: +(tEnd - tStart).toFixed(2)
+            }
           }
         }, buf);
         return;
       }
 
-      // Persistencia curta (200ms) apenas quando ha >= 2 marcadores reais no frame atual e mesmo dicionario
-      const updatedCache = new Map(rawMarkers.length >= 2 ? (markerCache || []) : []);
+      // Persistencia temporal (380ms) dentro do mesmo dicionario mesmo quando poucos marcadores piscam no frame
+      const updatedCache = new Map(markerCache || []);
       if (rawMarkers.length > 0) {
-        const dominantDict = rawMarkers[0].dictionary;
+        const dominantDict = pickDominantDictionary(rawMarkers, updatedCache);
         for (const [key, entry] of updatedCache.entries()) {
           if (!entry || !entry.marker || entry.marker.dictionary !== dominantDict || (now - entry.lastSeen > markerCacheTtlMs)) {
             updatedCache.delete(key);
@@ -76,12 +225,17 @@ self.onmessage = function(e) {
             updatedCache.set(`${m.dictionary}:${m.id}`, { marker: m, lastSeen: now });
           }
         });
+      } else {
+        for (const [key, entry] of updatedCache.entries()) {
+          if (!entry || !entry.marker || (now - entry.lastSeen > markerCacheTtlMs)) {
+            updatedCache.delete(key);
+          }
+        }
       }
 
-      const markers = rawMarkers.length >= 2
-        ? Array.from(updatedCache.values()).map(entry => entry.marker)
-        : rawMarkers;
+      const markers = Array.from(updatedCache.values()).map(entry => entry.marker);
       const corners = ArUcoUniversalDetector.identifyTargetCorners(markers, width, height);
+      const tEnd = nowMs();
 
       replyWithBuffer({
         type: "detect-result",
@@ -89,7 +243,15 @@ self.onmessage = function(e) {
           markers,
           corners,
           rawCount: rawMarkers.length,
-          markerCache: Array.from(updatedCache.entries())
+          markerCache: Array.from(updatedCache.entries()),
+          requestId,
+          mode,
+          sentAt,
+          perf: {
+            detectMs: +(tDetect1 - tDetect0).toFixed(2),
+            identifyMs: +(tEnd - tDetect1).toFixed(2),
+            workerTotalMs: +(tEnd - tStart).toFixed(2)
+          }
         }
       }, buf);
       break;

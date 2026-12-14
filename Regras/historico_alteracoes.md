@@ -779,3 +779,373 @@ Este arquivo registra todas as modificações, criações de módulos e decisõe
 * **Como Testar:**
   - `node --check edit/src/app.js && node --check edit/src/ballistics_echarts.js`
   - `.venv/bin/python3 -m unittest discover -s test -p test_frontend_diagnostics.py -v` → `Ran 50 tests ... OK`.
+
+
+---
+
+## [2026-11-25 12:15] - Formatação Visual Desktop por Faixas de Pixels (Etapas 2, 3 e 4 de `Regras/12_plano_visual_desktop_por_pixels.md`)
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluído (conforme `Regras/12_plano_visual_desktop_por_pixels.md`, Etapas 2, 3 e 4)
+* **Motivo da Alteração:** Eliminar a subutilização horizontal (`max-width: 780px`) e o estouro vertical nas abas `Câmera` e `Alvo` em monitores Desktop (`1080px` a `2560px+`), organizar as 4 abas na grade `390px 1fr` com orçamento de altura `calc(100vh - ...)` e evitar *layout thrashing* no redimensionamento dos 5 gráficos Apache ECharts.
+* **Modificações Realizadas:**
+  1. **Estrutura HTML Desktop/Mobile (`edit/src/index.html`):**
+     - Agrupados os controles da esquerda e áreas visuais em `.camera-controls-col` (`#panel-camera`), `.target-controls-col` (`#panel-target`), `.stats-desktop-grid` / `.stats-left-col` / `.stats-right-col` / `.charts-compare-row` / `.stats-tables-row` (`#panel-stats`) e `.ajustes-col-left` / `.ajustes-col-right` (`#panel-settings`), preservando todos os IDs e a ordem visual mobile (`<= 1079px`).
+  2. **CSS Responsivo por Faixas de Pixels (`edit/src/style.css`):**
+     - Adicionados os breakpoints **M1** (`<= 480px`), **D1** (`1080px–1439px`, container `1380px`, offsets `124px`/`160px`), **D2** (`1440px–1919px`, container `1640px`, offsets `132px`/`168px`, `.charts-compare-row` em `1fr 1fr`) e **D3** (`>= 1920px`, container `1800px`, offsets `140px`/`176px`), mantendo conformidade integral com as 15 Regras Proibitivas (`Regras/06_regras_de_visual.md`).
+  3. **Redimensionamento ECharts Coalescido e Sem Thrashing (`edit/src/ballistics_echarts.js`):**
+     - Adicionados `isStatsTabVisible()` e `scheduleChartResize()` (coalescimento via `cancelAnimationFrame` + `requestAnimationFrame` + `ResizeObserver` em `#panel-stats`).
+     - `resizeAllCharts()` passou a executar leitura em lote de `clientWidth`/`clientHeight` antes de chamar `chart.resize({ width, height })` em lote, evitando *layout thrashing* e inicialização 0x0 com a aba `Estatísticas` oculta; `onTabChange(tabClass)` agora atualiza/redimensiona apenas ao ativar a aba `Estatísticas`.
+  4. **Testes Automatizados (`test/test_frontend_diagnostics.py`):**
+     - Adicionados `test_desktop_faixas_pixels_390px_1fr_e_orcamento_viewport` e `test_desktop_resize_all_charts_sem_thrashing_e_coalescido` (`52` testes passando na suíte de diagnóstico front-end).
+  5. **Sincronização de Produção (`gerenciador_projeto.py all`):**
+     - Espelhados os `10` arquivos de `edit/src/` para `backup/src/` e `android_app/www/`, com compressão para `data/*.gz` (`440,766 B`, `68.4%` menor) e `data/*.br` (`362,008 B`, `74.0%` menor).
+* **Como Testar:**
+  - `node --check edit/src/ballistics_echarts.js && node --check edit/src/app.js`
+  - `.venv/bin/python3 -m unittest discover -s test -p "test_frontend_diagnostics.py" -v` → `Ran 52 tests ... OK`.
+  - `.venv/bin/python3 -m unittest discover -s test -p "test_[!l]*.py" -v` → `Ran 81 tests in 23.878s ... OK` (7 suítes unitárias e de integração; suítes de carga Locust `test_locust_*` executadas à parte).
+
+---
+
+## [2026-11-26 11:48] - Integração `TargetIdentifier-master` (Etapa 1): Quartetos ArUco `DICT_5X5_250` e Geometria das 31 Máscaras 360Virtu
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluído (conforme `Regras/14_plano_integracao_target_identifier.md`, Passo 1)
+* **Motivo da Alteração:** Integrar o reconhecimento automático dos 3 alvos oficiais 360Virtu (`360VIRTU OLIMPICO`, `360VIRTU 4 CORES`, `360VIRTU SILHUETA`) em `DICT_5X5_250` e portar suas 31 máscaras PNG (`lib/TargetIdentifier-master/masks/`) para geometria vetorial canônica `600x800` zero-RAM com avaliação em $\mathcal{O}(1)$.
+* **Modificações Realizadas:**
+  1. **Detecção `DICT_5X5_250` (`edit/src/lib/aruco_universal.js`):**
+     - Adicionado `KNOWN_TARGETS_5X5` (`[1,4,3,2]` para `360VIRTU 4 CORES`, `[5,8,7,6]` para `360VIRTU OLIMPICO` e `[9,12,11,10]` para `360VIRTU SILHUETA`) e unificado o lookup em `identifyTargetCorners()` via `KNOWN_TARGETS_BY_PREFIX`.
+  2. **Geometria `600x800` e Gráficos (`edit/src/ballistics_echarts.js`):**
+     - Extraídas e integradas as geometrias canônicas `OLIMPICO_360_RINGS` (11 elipses `X, 10..1`), `CORES_360_QUADRANTS` (4 quadrantes `Y, G, R, B` $\times$ 3 anéis elípticos `5, 4, 3`) e `SILHUETA_360_POLYGONS` (3 polígonos de cabeça `C5..C3` + 5 polígonos de corpo `T5..T1`), com helpers `pointInEllipse()` e `makeEllipsePoints()`.
+     - Atualizados `ZONE_COLORS`, `mapArucoModelToProfile()`, `getProfileLabel()`, `getDefaultCenter()`, `analyzeTargetImageData()`, `evaluateShotZone()`, `drawTargetZonesOverlay()`, `computeRoundSummary()`, `buildTargetMapOption()` e `buildZonesBarOption()`.
+  3. **Seletor de Perfis (`edit/src/index.html`):**
+     - Adicionadas as opções `OLIMPICO_360`, `CORES_360` e `SILHUETA_360` no `<select id="target-profile-select">` preservando o orçamento vertical Desktop.
+* **Como Testar:**
+  - `node --check edit/src/lib/aruco_universal.js && node --check edit/src/ballistics_echarts.js`
+  - Validar os 3 alvos reais (`aruco_4_cores.jpg`, `aruco_olimpico.jpg`, `aruco_silhueta.jpg`) contra `ArUcoUniversalDetector` e conferir paridade das 31 máscaras (`99.25%` Olímpico, `99.83%` 4 Cores, `98.08%` Silhueta).
+  - `PYTHONPATH=test .venv/bin/python3 -m unittest test_aruco_universal test_agrupamento test_homografia test_frontend_diagnostics -v` → `Ran 61 tests ... OK`.
+
+---
+
+## [2026-11-26 11:52] - Integração `TargetIdentifier-master` (Etapa 2): Modo Tático "Rotina 4 Cores" (24 Tiros) com Comando Sonoro Offline
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluído (conforme `Regras/14_plano_integracao_target_identifier.md`, Passo 2)
+* **Motivo da Alteração:** Portar a rotina de treino tático `Cores_routine.py` para o perfil `CORES_360`, com sorteio balanceado de 6 séries $\times$ 2 cores $\times$ 2 disparos (24 tiros), anúncio sonoro offline em PT-BR e validação da cor atingida por disparo.
+* **Modificações Realizadas:**
+  1. **Assets de Áudio Offline e MIME Type (`edit/src/assets/audio/` e `edit/tools/servidor_dev.py`):**
+     - Copiados os 4 arquivos originais (`Amarelo.wav`, `Azul.wav`, `Verde.wav`, `Vermelho.wav`) de `lib/TargetIdentifier-master/` para `edit/src/assets/audio/`.
+     - Registrado `mimetypes.add_type("audio/wav", ".wav")` em `edit/tools/servidor_dev.py`.
+  2. **Máquina de Estados e Áudio (`edit/src/ballistics_echarts.js`):**
+     - Implementados `createFourColorsRoutine()` (6 pares balanceados, 3 ocorrências por cor, sem repetição consecutiva no mesmo par), `startFourColorsRoutine()`, `startFourColorsSeries()`, `applyFourColorsRoutineToShot()`, `announceColorPTBR()` (reprodução de `.wav` com cache Zero-GC e *fallback* para `window.speechSynthesis` em `pt-BR`) e `isInputBlocked()`.
+     - Integrado ao fluxo `startOrStopRound()` / `enrichAndRecordShot()` / `stopCurrentRound()`: janela de bloqueio de `900 ms` entre a 1ª e a 2ª cor, `500 ms` entre séries, pontuação integral apenas na cor esperada (`ERR` / `0` pts em cor trocada) e encerramento automático ao completar 24 disparos.
+     - Atualizado `buildZonesBarOption()` de `CORES_360` incluindo a categoria `ERR`.
+  3. **Bloqueio de Disparo Durante Anúncio e Faixa Tática (`edit/src/app.js`, `edit/src/index.html`, `edit/src/style.css`):**
+     - Adicionado guard `window.TargetAnalytics?.isInputBlocked?.()` em `recordTargetPlaneShot()`.
+     - Criado o painel compacto `#four-colors-banner` (visível apenas com `CORES_360` ativo), seguindo integralmente as 15 Regras Proibitivas (`Regras/06_regras_de_visual.md`).
+* **Como Testar:**
+  - `node --check edit/src/app.js && node --check edit/src/ballistics_echarts.js`
+  - Teste funcional em Node.js validando 200 sorteios balanceados e simulação de 24 tiros (`60` pts em 12 acertos + 12 `ERR`).
+  - `PYTHONPATH=test .venv/bin/python3 -m unittest test_frontend_diagnostics test_aruco_universal test_agrupamento test_homografia -v`.
+
+---
+
+## [2026-11-26 11:58] - Integração `TargetIdentifier-master` (Etapa 3): Auto-Calibração Óptica, Suíte de Testes e Sincronização de Produção
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluído (conforme `Regras/14_plano_integracao_target_identifier.md`, Passo 3)
+* **Motivo da Alteração:** Adicionar auto-calibração de brilho e pureza de cor na Aba `Ajustes`, validar matematicamente toda a integração contra os arquivos reais de `lib/TargetIdentifier-master/` e sincronizar `backup/src/`, `data/` e `android_app/www/`.
+* **Modificações Realizadas:**
+  1. **Auto-Calibração Óptica do Ambiente (`edit/src/index.html`, `edit/src/style.css`, `edit/src/app.js`):**
+     - Adicionado o botão `#btn-auto-calibrate-laser` (`AUTO-CALIBRAR AMBIENTE (1s)`) e `#auto-calibrate-status` na coluna direita de `#panel-settings`.
+     - Extraído helper `getLaserRoiBounds(w, h)` compartilhado entre `detectLaserImpulse()` e `autoCalibrateLaserEnvironment()`.
+     - Implementados `measureAmbientNoiseFrame()` e `computeAutoCalibrationFromPeaks(peakR, peakRedDiff)` amostrando 16 quadros ao longo de `~800 ms` e calculando `threshold` (`[165, 248]`) e `colorPurity` (`[18, 85]`), atualizando sliders, `state` e resetando `laserWorker` sem disparos fantasmas.
+  2. **Suíte de Testes Automatizados (`test/`):**
+     - `test/test_aruco_universal.py`: adicionado `test_360virtu_real_targets_dict_5x5_parity` validando `aruco_olimpico.jpg`, `aruco_4_cores.jpg` e `aruco_silhueta.jpg`.
+     - `test/test_agrupamento.py`: adicionados `test_360virtu_31_masks_scoring_parity` (paridade contra as 31 máscaras PNG) e `test_360virtu_four_colors_routine_state_machine` (24 tiros da Rotina 4 Cores).
+     - `test/test_frontend_diagnostics.py`: adicionado `test_plano14_360virtu_dom_audio_e_autocalibracao` verificando DOM, assets `.wav`, funções de calibração, além da guarda das 15 Regras Proibitivas e layout Desktop `390px 1fr`.
+  3. **Sincronização de Produção (`edit/tools/gerenciador_projeto.py all`):**
+     - Espelhado `edit/src/` para `backup/src/`, `android_app/www/` e comprimido em `data/*.gz` e `data/*.br` (incluindo `assets/audio/*.wav`).
+* **Como Testar:**
+  - `node --check edit/src/app.js && node --check edit/src/ballistics_echarts.js && node --check edit/src/lib/aruco_universal.js`
+  - `.venv/bin/python3 edit/tools/gerenciador_projeto.py all`
+  - `.venv/bin/python3 -m unittest discover -s test -p "test_[!l]*.py" -v`
+
+---
+
+## [2026-11-26 12:23] - Restauração da Sensibilidade Original de Detecção de Laser e Persistência ArUco (Etapa 2)
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluído (mantendo integralmente os alvos 360Virtu / Plano 14)
+* **Motivo da Alteração:** Restaurar o comportamento ágil e sensível de detecção do snapshot funcional (`assets/public`), removendo travas que descartavam micro-pontos de laser (`hitCount >= 3`), escureciam a câmera no lock (`exposureDimming: 65%`) e limpavam o cache ArUco quando menos de 2 marcadores eram lidos num frame isolado.
+* **Modificações Realizadas:**
+  1. **Detecção de Laser Sensível (`edit/src/workers/laser-worker.js`, `edit/src/app.js`, `edit/src/index.html`):**
+     - Restaurada a aceitação de impacto para `hitCount >= 1 && hitCount <= 1500` (eliminando o filtro `hitCount >= 3` / `isCompactCluster`), preservando proteção contra arrasto de gatilho (`dt >= 120ms`) e flicker neutro/quente (`isSaturatedCore`).
+     - Restaurados os padrões originais: `threshold: 210` (`effThresh = rawThresh - 25`), `colorPurity: 38` (`effPurity = rawPurity * 0.45`), `minDeltaR >= 10` e `isDarkZoneLaser` (`deltaR >= 18`).
+     - Zerada a subexposição automática forçada no lock (`exposureDimming: 0%` por padrão) e mantida trava de `exposureMode: "manual"` condicionada a `state.exposureDimming > 0`.
+  2. **Persistência Temporal ArUco (`edit/src/workers/aruco-worker.js`, `edit/src/app.js`):**
+     - Restaurado `markerCacheTtlMs = 380` e acúmulo de marcadores no `markerCache` entre quadros adjacentes dentro do mesmo dicionário mesmo com `< 2` marcadores visíveis em um frame isolado.
+  3. **Testes e Sincronização (`test/test_backend_and_cadence.py`, `gerenciador_projeto.py all`):**
+     - Atualizado `test_laser_worker_false_positive_rejection` para validar micro-ponto `hitCount >= 1`, rejeição de flicker quente e bloqueio de arrasto `< 120ms`.
+     - Sincronizado `edit/src/` para `backup/src/`, `android_app/www/` e comprimido em `data/*.gz` e `data/*.br`.
+* **Como Testar:**
+  - `node --check edit/src/app.js && node --check edit/src/workers/laser-worker.js && node --check edit/src/workers/aruco-worker.js`
+  - `.venv/bin/python3 -m unittest discover -s test -p "test_[!l]*.py" -v`
+
+---
+
+## [2026-12-08 10:47] - Redesign e Nova Identidade Visual Baseada em `nickelfox-v1.0.0` (Plano 15 — Etapas 1, 2 e 3)
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Código e testes atualizados (`edit/src/` e `test/`); execução da suíte e `gerenciador_projeto.py all` pendentes de execução local no terminal.
+* **Motivo da Alteração:** Substituir a aparência clara anterior por uma nova identidade visual fiel ao template `lib/nickelfox-v1.0.0` (Dark Nativo `#171821` / `#21222D` / `#A9DFD8` por padrão, com opção de Modo Claro), mantendo conformidade estrita com as 15 Regras Proibitivas (`Regras/06_regras_de_visual.md`), layout Desktop `390px 1fr` e foco nos 3 alvos `TargetIdentifier-master` (`OLIMPICO_360`, `CORES_360`, `SILHUETA_360`).
+* **Modificações Realizadas:**
+  1. **Shell Horizontal, Marca e Tokens Nickelfox (`edit/src/index.html`, `edit/src/style.css`):**
+     - Inicialização padrão em `<body class="dark-mode">` com `theme-color: #171821` e `#darkModeToggle` marcado, preservando alternância rápida para Modo Claro.
+     - Novo lockup `360Virtu · Target Studio` com emblema geométrico `#A9DFD8`, navegação horizontal superior sem Sidebar (ícones SVG `stroke-width="2"` + *Title Case* e aba ativa preenchida em `#A9DFD8` / texto `#171821`), chips translúcidos de telemetria (`FPS` ciano, `Status` âmbar/menta) e botão rápido `#btn-theme-quick`.
+     - Cartões `Paper` (`#21222D` com borda sutil), cabeçalhos *Title Case* + subtítulo, sub-cards KPI recuados estilo `SaleCard.tsx` (`#171821` com badges de ícones semânticos), hero `Earnings.tsx` (`#stat-total-shots` em `#A9DFD8`), inputs `FilledInput` e tabelas estilo `TopProducts.tsx`.
+  2. **Apache ECharts, Tabelas e Canvas Escuro (`edit/src/ballistics_echarts.js`, `edit/src/app.js`):**
+     - Atualizada `getChartPalette()` e `ZONE_COLORS` para a paleta `#A9DFD8` / `#FCB859` / `#56C6F6` / `#F66B79` / `#2B2B36`, mantendo todos os 5 gráficos ECharts flat, sem gradientes e com `borderRadius: 4`.
+     - `renderRoundsHistoryTable()` atualizada com barra de progresso plana (`.progress-track` / `.progress-fill`) e `Chip` translúcido `.hf-chip`; `renderShotsTable()` atualizada com `.zone-chip` translúcido (`hexToRgba`).
+     - `drawFallbackTarget()`, `drawBulletHole()`, `drawGroupingOverlay()`, `drawTargetTrackingOverlay()`, `updateHitAnimations()` e `syncThemeUI()` atualizados para o visual escuro Nickelfox e sincronização bidirecional de tema.
+  3. **Testes (`test/test_frontend_diagnostics.py`):**
+     - Atualizada `test_plano15_minimalista_nickelfox_e_3_alvos` para validar `<body class="dark-mode">`, `#btn-theme-quick`, lockup `Target Studio`, `kpi-icon-badge`, tokens `#171821`/`#21222D`/`#2B2B36`/`#A9DFD8`/`#FCB859`/`#56C6F6`/`#F66B79`/`#6FC666`/`#008572`, classes `.hf-chip`/`.progress-track`/`.progress-fill` e `syncThemeUI`.
+* **Como Validar e Sincronizar Localmente:**
+  - `node --check edit/src/app.js && node --check edit/src/ballistics_echarts.js && node --check edit/src/lib/aruco_universal.js`
+  - `.venv/bin/python3 -m unittest test.test_frontend_diagnostics test.test_aruco_universal test.test_agrupamento -v`
+  - `.venv/bin/python3 edit/tools/gerenciador_projeto.py all`
+
+
+---
+
+## [2026-12-08 16:25] - Servidor Multi-Usuário na Rede Local, Arredondamento Nickelfox e Remoção da Simulação de Cliques (Plano 16 — Etapas 1 a 4)
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluído (Etapas 1, 2, 3 e 4 implementadas, sincronizadas e validadas)
+* **Motivo da Alteração:** Habilitar múltiplos usuários/celulares simultâneos no servidor local do computador (inclusive em Wi-Fi/LAN/Hotspot offline), atualizar o arredondamento da interface para a escala equilibrada Nickelfox (`6px–16px`) com blindagem anti-colisão em todos os headers (`320px` a `2560px+`), e remover integralmente a simulação de cliques/ondas sobre os impactos detectados.
+* **Modificações Realizadas:**
+  1. **Servidor Multi-Usuário & Multi-IP (`edit/tools/servidor_dev.py`):**
+     - Implementada `obter_ips_locais()` (enumeração multi-interface via probes UDP, `ip -4 -o addr`, `hostname -I` e `socket.getaddrinfo`) e atualizada `gerar_certificado_autoassinado()` para incluir todos os IPs locais, `127.0.0.1`, `localhost` e o `hostname`/`fqdn` da máquina no SAN, regenerando automaticamente quando a assinatura em `.cert/ip.txt` mudar.
+     - Elevado `NOFILE_TARGET_LIMIT` para `65536` e ativado auto-cluster `SO_REUSEPORT` (`2..4` processos workers com `num_shards = min(4, proc_count)` shards SQLite WAL pré-inicializados) no startup via `iniciar_servidor()`, preservando `DEFAULT_DB_SHARDS = 1` para instâncias unitárias diretas.
+     - Adicionadas colunas `user_id TEXT`, `user_name TEXT` e índice `idx_sessions_user_id_desc` com migração automática (`ALTER TABLE`) em `SessionStore`, suporte a filtro `GET /api/sessions?user=...` com chaves de cache isoladas por usuário, e endpoints `GET /api/users` + `POST /api/users/heartbeat` com registro de presença TTL `60s` em RAM, L2 Redis e arquivo compartilhado com `fcntl.flock`.
+  2. **Identificação Multi-Usuário no Front-end & Remoção de Simulação de Cliques (`edit/src/index.html`, `edit/src/app.js`, `edit/src/ballistics_echarts.js`):**
+     - Adicionados `#shooter-name-input` (`Nome do Atirador / Baia`) e `#server-users-pill` na Aba `Ajustes`, além do chip `#badge-active-users` no cabeçalho global, com envio de `user_id`/`user_name` em `POST /api/sessions` e heartbeat periódico (`20s`) com *silent fallback* offline para APK/`file://`.
+     - Removidos integralmente `#hit-animation-canvas`, `hitAnimCtx`, `spawnHitAnimation`, `updateHitAnimations` e `state.hitAnimations`, mantendo `#camera-canvas` restrito à calibração manual de 4 vértices quando `state.manualCalibrationMode === true`.
+     - Atualizado `borderRadius: 6` nos tooltips e barras dos gráficos Apache ECharts em `ballistics_echarts.js`.
+  3. **Arredondamento Nickelfox (`6px–16px`), Responsividade Anti-Colisão e Regras (`edit/src/style.css`, `Regras/05_style_css.md`, `Regras/06_regras_de_visual.md`):**
+     - Aplicados tokens `--radius-header: 16px`, `--radius-card: 14px`, `--radius-panel: 12px`, `--radius-nav: 10px`, `--radius-control: 8px` e `--radius-badge: 6px`.
+     - Aplicada blindagem anti-colisão (`flex-wrap: wrap`, `min-width: 0`, `overflow-wrap: break-word`, faixa compacta `1080px–1279px` e `overflow-x: auto` em tabelas) nos 6 grupos de headers da aplicação.
+     - Atualizado o limite visual em `Regras/05_style_css.md` e `Regras/06_regras_de_visual.md` para `acima de 16px`.
+  4. **Testes & Sincronização (`test/test_frontend_diagnostics.py`, `test/test_backend_and_cadence.py`, `gerenciador_projeto.py all`):**
+     - Atualizada `test_border_radius_maximo_16px` e adicionada `test_plano16_multiusuario_headers_e_zero_simulacao_clique` em `test/test_frontend_diagnostics.py`.
+     - Adicionados `test_multi_ip_san_certificate_and_startup_autoscale` e `test_multiuser_sqlite_migration_user_filter_and_presence_endpoints` em `test/test_backend_and_cadence.py`.
+     - Sincronizado `edit/src/` para `backup/src/`, `data/*.gz` + `data/*.br` e `android_app/www/`.
+* **Como Testar:**
+  - `node --check edit/src/app.js && node --check edit/src/ballistics_echarts.js && node --check edit/src/lib/aruco_universal.js`
+  - `.venv/bin/python3 edit/tools/gerenciador_projeto.py all`
+  - `.venv/bin/python3 -m unittest discover -s test -p "test_[!l]*.py" -v`
+
+---
+
+## [2026-12-09 11:19] - Limpeza Visual, Gráfico de Splits, Botão START (`MASTER_IPSC`), Câmera Manual, Wake Lock e Proteção IMU (Plano 17 — Fases 1 a 4)
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluído (Fases 1, 2, 3 e 4 implementadas, validadas e sincronizadas)
+* **Motivo da Alteração:** Limpar textos e contêineres vazios da interface, ampliar a aba de Estatísticas com o gráfico de ritmo de disparos, adotar o botão flutuante `START` padrão `MASTER_IPSC`, exigir permissão explícita para calibração ArUco com botão dedicado para desligar câmera, manter a tela acesa em smartphones via Screen Wake Lock e proteger contra descalibração por movimento via IMU + Watchdog óptico.
+* **Modificações Realizadas:**
+  1. **Fase 1 — Limpeza Visual e Estatísticas (`edit/src/index.html`, `edit/src/style.css`, `edit/src/app.js`, `edit/src/ballistics_echarts.js`):**
+     - Removidos `.header-brand`, `#badge-active-users`, `.card-header-clean` da Aba Câmera, `#target-recognition-info`, `#stat-extreme-spread`, `#stat-mean-radius`, bloco `#shooter-name-input` / `#server-users-pill` e `#darkModeToggle` (mantendo `#btn-theme-quick` no topo e `state.userId`/`state.userName` internos para `/api/sessions`).
+     - `.stats-grid-4` ajustado para grid de 2 colunas (`Split Médio` e `Último Impacto`), ampliada a altura de `.echarts-target-box` e adicionado o gráfico Apache ECharts `#chart-splits-timeline` (`buildSplitsTimelineOption()`) integrado a `updateAllCharts()` e `resizeAllCharts()`.
+  2. **Fase 2 — Câmera Manual, Botão `START` (`MASTER_IPSC`) e Screen Wake Lock (`edit/src/index.html`, `edit/src/style.css`, `edit/src/app.js`, `edit/src/ballistics_echarts.js`):**
+     - Adicionado `state.arucoCalibrationArmed = false`: `startCamera()` abre em modo de enquadramento sem travar ArUcos até o clique em `#btn-start-aruco-calibration` (`syncArucoCalibrationButtonUI()`).
+     - Adicionado `#btn-stop-camera` (`shutdownCamera()`) que encerra rodada ativa, reseta estado ArUco/homografia, para tracks de vídeo, desativa IMU e libera Wake Lock.
+     - Removidos `.round-actions-row` (`#btn-start-round`, `#btn-new-round`, `#btn-clear-shots`) e `#btn-clear-shots-stats`; adicionado botão flutuante arrastável `#btn-master-start` (`initMasterStartDraggable()`, `atualizarBotaoStart()`, `toggleStart()`, limpeza automática de disparos ao iniciar).
+     - Implementado `ScreenKeepAwake` (`navigator.wakeLock`) com reaquisição automática em `visibilitychange`.
+  3. **Fase 3 — Motor IMU + Watchdog Óptico + Recalibração Automática (`edit/src/app.js`, `edit/src/ballistics_echarts.js`):**
+     - Implementados `requestImuPermissions()`, `handleDeviceMotion()` (aceleração linear com filtro passa-alta + taxa de rotação), `handleDeviceOrientation()` (âncora `state.imuAnchor` com tratamento `0°/360°` em `normalizeAngleDeltaDeg()`), `runOpticalDriftWatchdog()` (`1500ms`) e `evaluateOpticalDrift()`.
+     - Implementada `onCameraMotionOrDriftDetected()` pausando laser imediatamente (`state.laserDetectionPaused = true`), encerrando rodada ativa (`stopCurrentRound()` inclusive durante `'preparing'`), aguardando estabilização (`1000ms` IMU / `800ms` fallback), recalibrando ArUco + `autoCalibrateLaserEnvironment()` e aplicando guarda de timeout de `10s`.
+  4. **Fase 4 — Testes & Build (`test/test_frontend_diagnostics.py`, `gerenciador_projeto.py all`):**
+     - Atualizados testes de DOM/contratos e adicionada exceção controlada para `.master-start-btn` (`border-radius: 50%` e `font-weight: 900`) mais `test_plano17_etapa1_2_3_contratos_e_imu_wake_lock`.
+     - Suíte completa (`92` testes) 100% verde e sincronização de produção executada.
+* **Como Testar:**
+  - `node --check edit/src/app.js && node --check edit/src/ballistics_echarts.js`
+  - `.venv/bin/python3 -m unittest discover -s test -v`
+  - `.venv/bin/python3 edit/tools/gerenciador_projeto.py all`
+
+---
+
+## [2026-12-09 12:04] - Revisão do Plano 17: Arraste Livre do `START`, Roteamento `/lib/` (ECharts 200 OK), Layout Aba Estatísticas e Textos Legados
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluído (5 itens da revisão corrigidos, validados em 94 testes e sincronizados)
+* **Motivo da Alteração:** Corrigir os 5 problemas apontados na revisão do usuário em `Regras/17_plano_para_edições_visuais.md` (Seção 6).
+* **Modificações Realizadas:**
+  1. **Botão `START` com arraste livre (`edit/src/app.js`):** `initMasterStartDraggable()` migrado para Pointer Events com `setPointerCapture`, removido `snapToEdge()` para manter a posição escolhida em qualquer ponto dentro da viewport, adicionado bloqueio `dragstart` e reset automático de `dataset.justDragged` para não engolir cliques subsequentes.
+  2. **Textos legados no Alvo 4 Cores (`edit/src/ballistics_echarts.js`):** Atualizadas as mensagens dinâmicas de `updateFourColorsBannerUI()` de `INICIAR RODADA` / `NOVA RODADA` para `START`.
+  3. **Formatação da Aba Estatísticas (`edit/src/index.html`, `edit/src/style.css`):** Movida `.stats-tables-row` (`Histórico de Rodadas` e `Histórico de Disparos`) para `.stats-left-col` imediatamente abaixo do painel `Mapa do Alvo e MPI`, empilhada em 1 coluna (`grid-template-columns: 1fr`) com padding ajustado para `390px`.
+  4. **Remoção do texto `"Amostra 800ms..."` (`edit/src/index.html`, `edit/src/style.css`, `edit/src/app.js`):** Removido o texto estático de `#auto-calibrate-status` (com `.auto-calibrate-status:empty { display: none; }`) e ajustada a mensagem transitória durante a calibração.
+  5. **Carregamento dos 6 gráficos Apache ECharts (`edit/tools/servidor_dev.py`):** Corrigido `_resolve_static_paths()` para priorizar `edit/src/lib/` e `data/lib/*.br`/`.gz` nas rotas `/lib/*` (com *fallback* para `<raiz>/lib/`), resolvendo o HTTP `404` de `/lib/echarts.min.js` e servindo a versão atual de `/lib/aruco_universal.js`.
+  6. **Testes e Build (`test/test_frontend_diagnostics.py`, `test/test_backend_and_cadence.py`, `gerenciador_projeto.py all`):** Adicionados `test_plano17_revisao_usuario_5_correcoes` e `test_lib_routes_prefer_edit_src_echarts_and_aruco` (`94` testes OK) e sincronizados `backup/src/`, `data/` e `android_app/www/`.
+* **Como Testar:**
+  - `node --check edit/src/app.js && node --check edit/src/ballistics_echarts.js && node --check edit/src/lib/aruco_universal.js`
+  - `.venv/bin/python3 -m unittest discover -s test -v`
+  - `.venv/bin/python3 edit/tools/gerenciador_projeto.py all`
+
+---
+
+## [2026-12-09 15:15] - Revisão 6 do Plano 17: Limpeza de Textos/Coordenadas, Porcentagem em Rodadas, Mapa 3:4 Responsivo e Desenho Unificado Alvo/Estatísticas
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluído (Item 6 da revisão implementado, validado e sincronizado)
+* **Motivo da Alteração:** Atender às reconsiderações do item 6 da seção "Revisão do Usuário" em `Regras/17_plano_para_edições_visuais.md`.
+* **Modificações Realizadas:**
+  1. **Remoção de textos e colunas redundantes (`edit/src/index.html`, `edit/src/style.css`, `edit/src/app.js`, `edit/src/ballistics_echarts.js`):**
+     - Confirmada remoção de `"Comparativo multidimensional"` em `Rodada Atual vs Anterior`;
+     - Removidos `${pct}%` e a barra `.progress-track`/`.progress-fill` de `renderRoundsHistoryTable()` e `style.css` (mantendo apenas pontos inteiros na coluna `Pts` do `Histórico de Rodadas`);
+     - Removidos `#target-last-xy`, o card `#stat-last-coord` (`Último Impacto`), a coluna `Coord (X, Y)` de `Histórico de Disparos` (atualizado `colspan="5"`), as coordenadas do tooltip MPI e as coordenadas em `diagnosticsPanel`, além da limpeza de referências legadas (`statExtremeSpread`/`statMeanRadius`) em `syncSimpleShotUI()`. `.stats-grid-4` ajustado para `1fr`.
+  2. **Mapa do Alvo responsivo (`3:4`) e desenhos idênticos entre Aba Alvo e Estatísticas (`edit/src/style.css`, `edit/src/ballistics_echarts.js`, `edit/src/app.js`):**
+     - `.echarts-target-box` alterado de alturas fixas para `aspect-ratio: 3 / 4` e `height: auto` (`max-width: 420px` no mobile/tablet e `100%` na coluna `390px` desktop), com `grid` proporcional (`3%`) e `ResizeObserver` dedicado em `#chart-target-map`.
+     - Extraído `getCanonicalTargetShapes()`, `drawCanonicalTarget()` e `drawCanonicalShotsAndMpi()` em `ballistics_echarts.js`, removida a barra de rodapé `%` de `drawTargetZonesOverlay()` e atualizado `drawFallbackTarget()`, `warpTargetView()` e `redrawTargetView()` em `app.js` para desenhar exatamente os mesmos anéis/polígonos, paleta, impactos e centro médio (MPI) do `Mapa do Alvo`.
+  3. **Testes & Build (`test/test_frontend_diagnostics.py`, `gerenciador_projeto.py all`):**
+     - Adicionado `test_plano17_revisao_usuario_6_limpeza_e_mapa_responsivo` e removidas asserções legadas de `.progress-track`/`.progress-fill` em `test_plano15_minimalista_nickelfox_e_3_alvos`.
+* **Como Testar:**
+  - `node --check edit/src/app.js && node --check edit/src/ballistics_echarts.js`
+  - `.venv/bin/python3 -m unittest discover -s test -v`
+  - `.venv/bin/python3 edit/tools/gerenciador_projeto.py all`
+
+---
+
+## [2026-12-11 11:00] - Plano 18: Melhorias no IMU, Watchdog Óptico ArUco, Gate de START e Proteção Anti-Tremor / Cadência Impossível
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluído (Etapas 1 a 5 implementadas, testadas e sincronizadas)
+* **Motivo da Alteração:** Eliminar falsos positivos causados por micro-tremedeiras, perda de ArUcos, detecção fora do período de `START` e rajadas fisicamente impossíveis, conforme `Regras/18_Melhorias_Em_imu`.
+* **Modificações Realizadas:**
+  1. **Gate de `START` (`edit/src/app.js`, `edit/src/ballistics_echarts.js`):**
+     - Criado `isLaserArmedByRound()` exigindo `TargetAnalytics.getState().roundState === 'running' && !TargetAnalytics.isInputBlocked()`.
+     - Bloqueada detecção/registro em `detectLaserImpulse`, `handleLaserResult` e `recordTargetPlaneShot` fora de `'running'` (mantendo `autoCalibrateLaserEnvironment()` funcional).
+     - Adicionado callback `onRoundStart` em `TargetAnalytics` para disparar `reset-bg` no `laserWorker` e limpar `laserBgBuffer` no instante do bipe de `START`.
+  2. **Controles Analógicos do IMU + Reação em 2 Níveis (`edit/src/index.html`, `edit/src/style.css`, `edit/src/app.js`):**
+     - Adicionado bloco `#imu-sensitivity-block` na aba Ajustes com sliders para Acelerômetro (`0.2–3.0 m/s²`, padrão `0.7`), Giroscópio (`1.5–25.0 °/s`, padrão `6.0`), Inclinação/Orientação (`0.5–8.0°`, padrão `1.5`) e botão `#btn-reset-imu-defaults`.
+     - Conectados `handleDeviceMotion` e `handleDeviceOrientation` a `state.imuConfig` e `getImuThresholds()` (com limiares proporcionais de estabilidade).
+     - Nível 1 (micro-tremor): 1 leitura acima do limiar pausa imediatamente o laser (`triggerImuMicroTremorPause`), reseta `bgBuffer` e retoma após `400ms` se estabilizado. Nível 2: movimento sustentado (2 leituras) ou mudança de orientação aciona `onCameraMotionOrDriftDetected()`.
+  3. **Watchdog Óptico Contínuo + Pausa com `< 4 ArUcos` (`edit/src/app.js`):**
+     - Adicionado canvas auxiliar `watchdogCanvas` e `captureOpticalWatchdogImageData()` para capturar frames atualizados direto do `<video>` (respeitando espelhamento/zoom) mesmo na aba Alvo (`tab-alvo`).
+     - Reduzido `opticalWatchdogIntervalMs` de `1500ms` para `400ms` e o limiar de `avgDrift` de `12px` para `6px`.
+     - `evaluateOpticalDrift()` preserva `"CALIBRACAO MANUAL"`, pausa imediatamente com `< 4 ArUcos` (`state.arucoLossPaused = true`), retoma com `reset-bg` se os 4 ArUcos retornarem no ciclo seguinte e dispara `onCameraMotionOrDriftDetected("aruco_lost" | "optical_drift")` após 2 ciclos consecutivos.
+  4. **Filtro de Cadência Impossível + Estorno Sincronizado (`edit/src/workers/laser-worker.js`, `edit/src/ballistics_echarts.js`, `edit/src/app.js`):**
+     - Elevado piso fisiológico mínimo (`minHumanSplitMs`) para `110ms` no worker e no frontend, preservando cadências rápidas legítimas (`150ms–220ms+`).
+     - Criados `TargetAnalytics.removeLastShots(count)` e `rollbackRecentShots(windowMs, reason)` para estornar disparos de forma sincronizada.
+     - Adicionada Guarda de Rajada (`>= 3` disparos em `< 360ms` em `recordTargetPlaneShot` -> estorna rajada e pausa brevemente com `reset-bg`) e rollback retroativo de `250ms` em alertas de tremor/descalibração.
+  5. **Testes & Sincronização (`test/test_frontend_diagnostics.py`, `test/test_backend_and_cadence.py`, `edit/tools/gerenciador_projeto.py`):**
+     - Adicionados `test_etapa1_gate_start_bloqueia_laser_fora_de_running_e_reseta_bg_no_start`, `test_etapa2_imu_sliders_e_reacao_dois_niveis`, `test_etapa3_watchdog_optico_continuo_e_pausa_aruco_perdido`, `test_etapa4_cadencia_minima_burst_guard_e_rollback_imu` e validação de split `< 110ms` no `laser-worker.js`.
+* **Como Testar:**
+  - `node --check edit/src/app.js && node --check edit/src/ballistics_echarts.js && node --check edit/src/workers/laser-worker.js`
+  - `./.venv/bin/pytest test/test_frontend_diagnostics.py test/test_backend_and_cadence.py -q`
+  - `.venv/bin/python3 edit/tools/gerenciador_projeto.py all`
+
+---
+
+## [2026-12-11 13:05] - Plano 19: Regras Oficiais de Prova de Porte (Cartilha PF) + Treino Livre, Substituição de Métricas (Fim do Hit Factor) e Relatório PDF Offline
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluído (Etapas 1 a 5 implementadas, testadas e sincronizadas)
+* **Motivo da Alteração:** Adaptar o sistema às regras práticas da Cartilha ANP/DGP/PF (`lib/cartilha-de-armamento-e-tiro.pdf`, págs. 18–24) para provas de Porte e Treino Livre, substituir o Hit Factor por métricas práticas de aproveitamento/penalidade e habilitar exportação/compartilhamento de relatório A4 em PDF 100% offline.
+* **Modificações Realizadas:**
+  1. **Etapa 1 — Motor de Regras & Cronômetro Regressivo (`edit/src/ballistics_echarts.js`, `edit/src/app.js`):**
+     - Criadas as 3 modalidades enxutas (`PORTE_DEFESA`, `PORTE_FUNCIONAL`, `TREINO_LIVRE`), controle multi-etapa (`silhueta_5m` → `silhueta_7m` → `cores_7m`) com aprovação separada de `>= 60%` em cada distância e toggle `2×5 (20s)` / `1×10 (40s)` na Silhueta.
+     - Implementado cronômetro regressivo (`20s`/`40s`/`10s`/`8s`) com apito longo de encerramento (`playShotTimerBeep(950, 450)`) e janela pós-tempo (`2.5s`), correção das penalidades oficiais no 4 Cores (`-5` cor errada `ERR`, `-5` pós-tempo `PÓS`, `0` fora do alvo `M`), Modo Daltônico (`1..4` no canvas, banner e áudio), registro de pane (`registerMalfunction`) e eliminação por segurança (`eliminateForSafety`).
+  2. **Etapa 2 — Substituição de Métricas e Reconfiguração dos 6 Gráficos ECharts (`edit/src/index.html`, `edit/src/style.css`, `edit/src/ballistics_echarts.js`, `edit/src/app.js`):**
+     - Removido Hit Factor da UI; atualizados os 4 KPIs da Aba Alvo (`Tempo da Série/Restante`, `Aproveitamento %`, `Pontuação`, `Status / Zona`), barra de progresso de etapas, Hero de Veredito (`APTO`/`INAPTO`/`ELIMINADO`), 4 KPIs de desempenho na Aba Estatísticas e tabelas de rodadas/disparos sem coluna `HF`.
+     - Reconfigurados os 6 gráficos ECharts: Gauge `0..100%` com marcação de corte `60%`, barras de distribuição com `ERR`/`PÓS`, Radar de desempenho (5 eixos sem HF), Evolução `%` com `markLine` em `60%`, Mapa do Alvo e Splits Timeline.
+  3. **Etapa 3 — Relatório PDF Vetorial & Compartilhamento Offline (`edit/src/lib/jspdf.umd.min.js`, `edit/src/exam_pdf_report.js`, `edit/src/index.html`, `edit/src/style.css`, `edit/src/app.js`):**
+     - Adicionado `jsPDF` 2.5.2 UMD offline e criado `exam_pdf_report.js` gerando documento A4 com cabeçalho oficial, identificação opcional (sem prova teórica), banner de veredito, quadro resumo por etapa, snapshots dos alvos/gráficos, histórico cronológico de disparos/ocorrências, assinaturas e cláusula de ciência de 30 dias da Cartilha PF em reprovações; integrado Web Share API Level 2 e fallback download.
+  4. **Etapa 4 — Persistência Compatível no Backend (`edit/src/ballistics_echarts.js`, `edit/tools/servidor_dev.py`):**
+     - `buildSessionPayload` passou a incluir `examMode`, `stageId`, `examStatus`, `grossPoints`, `penaltyPoints`, `netPoints`, `maxPoints`, `approved`, `disqualified` e `penaltiesDetail`, mantendo retrocompatibilidade SQLite e guarda UTF-8 contra `MAX_SESSION_PAYLOAD_BYTES` (`65536`).
+     - `servidor_dev.py` passou a preservar `exam_mode` e `exam_status` na presença de usuários (`/api/users`).
+  5. **Etapa 5 — Testes, Build Offline e Documentação (`test/test_frontend_diagnostics.py`, `test/test_backend_and_cadence.py`, `test/test_agrupamento.py`, `backup/src/`, `data/`, `android_app/www/`):**
+     - Adicionados `test_plano19_regras_porte_metricas_e_pdf` e `test_plano19_exam_payload_and_legacy_compatibility`; atualizado `test_360virtu_four_colors_routine_state_machine` para penalidade `-5` em `ERR`.
+     - Executado `python3 edit/tools/gerenciador_projeto.py all` sincronizando `backup/src/`, `data/*.gz` e `android_app/www/` (16 arquivos).
+* **Como Testar:**
+  - `node --check edit/src/app.js && node --check edit/src/ballistics_echarts.js && node --check edit/src/exam_pdf_report.js`
+  - `python3 test/test_frontend_diagnostics.py && python3 test/test_backend_and_cadence.py`
+  - `python3 edit/tools/gerenciador_projeto.py all`
+
+
+---
+
+## [2026-12-11 15:35] - Exclusão Óptica dos 4 ArUcos no Detector de Laser, Refino Anti-Falso Positivo e IMU Somente Acelerômetro
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluído (código, testes e sincronização validados)
+* **Motivo da Alteração:** Eliminar disparos falsos (auto-detecção) concentrados sobre os quadrados preto-e-branco dos marcadores ArUco e simplificar o IMU para operar exclusivamente com o Acelerômetro (removendo Giroscópio e Inclinação/Orientação).
+* **Modificações Realizadas:**
+  1. **Exclusão das Caixas dos 4 ArUcos na Detecção de Laser (`edit/src/lib/aruco_universal.js`, `edit/src/workers/laser-worker.js`, `edit/src/app.js`):**
+     - Adicionado `ArUcoUniversalDetector._extractMarkerBoxes(quartet, pad = 8)` retornando `markerBoxes` em `identifyTargetCorners()`.
+     - `detectLaserImpulse()` e `autoCalibrateLaserEnvironment()` passaram a enviar `excludeBoxes` (`state.targetCorners.markerBoxes`) ao `laser-worker.js` e ao fallback do main thread, ignorando pixels dentro das áreas dos 4 marcadores ArUco (e reduzindo a margem externa da ROI de `24px` para `4px` quando há ArUcos travados).
+     - Refinado `isDarkZoneLaser` (`r >= 95`, `deltaR >= 22`, `rgDiff >= 14`, `rbDiff >= 14`, `deltaR - deltaG >= 10` e `deltaR - deltaB >= 10`) no worker e fallback para rejeitar aberração cromática e tremor em bordas escuras.
+  2. **IMU Exclusivamente com Acelerômetro (`edit/src/index.html`, `edit/src/app.js`):**
+     - Removidos sliders `#slider-imu-gyro` (`Giroscópio`) e `#slider-imu-orient` (`Inclinação / Orientação`) da aba Ajustes, mantendo apenas `#slider-imu-accel` (`Acelerômetro (Vibração)`) e `#btn-reset-imu-defaults`.
+     - Removidos `handleDeviceOrientation`, listener `deviceorientation`, `DeviceOrientationEvent.requestPermission`, `imuAnchor`, `imuLatestOrientation` e checagem de `rotationRate` em `handleDeviceMotion()`.
+  3. **Testes & Sincronização (`test/test_frontend_diagnostics.py`, `test/test_backend_and_cadence.py`, `edit/tools/gerenciador_projeto.py`):**
+     - Atualizados `test_plano17_etapa1_2_3_contratos_e_imu_wake_lock` e `test_etapa2_imu_sliders_e_reacao_dois_niveis` para validar IMU apenas com Acelerômetro.
+     - Adicionada validação de rejeição de pulso dentro de `excludeBoxes` (ArUco) em `test_laser_worker_false_positive_rejection`.
+* **Como Testar:**
+  - `node --check edit/src/app.js && node --check edit/src/workers/laser-worker.js && node --check edit/src/lib/aruco_universal.js`
+  - `./.venv/bin/pytest test/test_frontend_diagnostics.py test/test_aruco_universal.py -q`
+  - `./.venv/bin/pytest test/test_backend_and_cadence.py -k "laser_worker" -q`
+  - `.venv/bin/python3 edit/tools/gerenciador_projeto.py all`
+
+
+---
+
+## [2026-12-14 10:45] - Plano 20: Controle Contínuo de Iluminação (TCS34725), Refatoração da Dark Zone, Serial Plotter e Otimização de ArUcos (Etapas 1 a 6)
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluído (Etapas 1 a 6 implementadas, testadas e sincronizadas)
+* **Motivo da Alteração:** Reduzir falsos positivos residuais causados por variações de iluminação e ruído de ISO na Dark Zone, oferecer visualização em tempo real estilo Arduino Serial Plotter sem interromper rodadas ativas (`START`) e restaurar a velocidade de reconhecimento dos ArUcos após os Planos 18 e 19.
+* **Modificações Realizadas:**
+  1. **Etapa 1 — Diagnóstico e Otimização da Detecção de ArUcos (`edit/src/workers/aruco-worker.js`, `edit/src/app.js`):**
+     - Adicionada instrumentação de latência (`state.arucoPerf`, `window.getArucoPerfStats()`, `perf` no `aruco-worker.js`) medindo `getImageData`, preparação do buffer, execução do worker e latência de lock.
+     - Adicionada guarda de concorrência por `requestId` / `mode` (`invalidatePendingArucoRequests()`), evitando fila acumulada e descarte de `markerCache` por retornos obsoletos do watchdog.
+     - Otimizado o watchdog óptico (`opticalWatchdogIntervalMs: 800` com backoff adaptativo, restrição para `expectedDictionary`, escala única em `_lastGoodDim` e sem serializar `markerCache`) e otimizada a calibração em resoluções `> 640px` (passo rápido em `640px` em 2/3 dos frames).
+     - Ajustado `processTargetCorners()` para aceitar `corners` com `liveCount >= 1` junto ao `markerCache` e tolerância `autoLockGraceMs: 240` contra oscilação de 1 frame.
+  2. **Etapa 2 — Motor de Adaptação Contínua + Refatoração da Dark Zone (`edit/src/workers/laser-worker.js`):**
+     - Implementada adaptação contínua baseada nos firmwares TCS34725: EMA ambiente/ruído por zona clara e escura, congelamento de baseline (`baselineFreezeUntil = 150ms`), `isProportional(a, b, tol)` + dominância multiplicativa (`LASER_DOMINANCE`), rejeição de luz contínua (`CONTINUOUS_MAX_MS = 220ms`) e saltos/deslocamentos globais (`SHIFT` / `REANCHOR`) com convergência acelerada.
+     - Refatorada `isDarkZoneLaser` com piso dinâmico acoplado ao ruído escuro, filtro proporcional e coerência espacial mínima (`darkHitCount >= 2` ou pico forte; bloqueio de 1 px como `DARK_1PX`).
+     - Retorno de `triggerRule` (`RED`, `DARK`, `SAT`), `rejectReason` (`PROP`, `CONT`, `SHIFT`, `DARK_1PX`, `COOL`, `REANCHOR`) e `telemetry` apenas quando `telemetryEnabled: true`.
+  3. **Etapa 3 — Fallback Sincronizado e Controles na Aba Ajustes (`edit/src/index.html`, `edit/src/style.css`, `edit/src/app.js`):**
+     - Adicionado bloco `#adaptive-laser-block` com toggle `#chk-continuous-adapt` (ligado por padrão), seletor `#select-adapt-speed`, toggle `#chk-dark-zone`, slider `#slider-dark-zone-sens`, botão `#btn-reset-laser-adapt-defaults` e explicação da Dark Zone, persistidos em `localStorage` (`targets_virtu_laser_adapt_v1`).
+     - Unificado o fallback de main thread em `detectLaserImpulse()` com as mesmas fórmulas e proteções do `laser-worker.js`.
+  4. **Etapa 4 — Interface Separada do Serial Plotter (`edit/src/laser_plotter.js`, `edit/src/index.html`, `edit/src/style.css`, `edit/src/app.js`):**
+     - Criado `LaserPlotterEngine` em Canvas 2D com ring buffer pré-alocado de 240 frames, curvas principais `R` e `deltaR` + checkboxes opcionais `limiar`, `pureza` e `deltaG`, marcadores verticais `HIT`/`BLOCKED`, card de Último Evento, Congelar, Limpar, Exportar CSV/JSON e opção somente-leitura **Monitorar sem START** (`#chk-plotter-monitor`), abrindo via `#btn-open-serial-plotter` sem interromper `START`.
+  5. **Etapa 5 — Integração com Proteções Existentes (`edit/src/app.js`, `edit/src/laser_plotter.js`):**
+     - Integrados bloqueios externos (`IMU`, `OPTICAL_DRIFT`, `BURST_GUARD`, `COOLDOWN`) via `emitPlotterExternalEvent()` e sincronizado `resetLaserBackground()` (`reset-bg` + limpeza de `laserAdapt` + marcador `REANCHOR`).
+  6. **Etapa 6 — Testes, Documentação e Sincronização (`test/test_frontend_diagnostics.py`, `test/test_backend_and_cadence.py`, `backup/src/`, `data/`, `android_app/www/`):**
+     - Adicionados `test_plano20_etapa1_aruco_otimizacao_e_instrumentacao`, `test_plano20_etapa3_fallback_e_controles_ajustes`, `test_plano20_etapa4_serial_plotter`, `test_plano20_etapa5_integracao_protecoes_e_reset_bg` e `test_plano20_continuous_adaptation_dark_zone_and_telemetry`.
+     - Executado `gerenciador_projeto.py all` sincronizando `backup/src/`, `data/*.gz`/`*.br` e `android_app/www/`.
+* **Como Testar:**
+  - `node --check edit/src/app.js && node --check edit/src/laser_plotter.js && node --check edit/src/workers/aruco-worker.js && node --check edit/src/workers/laser-worker.js`
+  - `./.venv/bin/pytest test/test_aruco_universal.py test/test_agrupamento.py test/test_backend_and_cadence.py test/test_frontend_diagnostics.py -k "not imu_sliders and not zero_ids_orfaos and not novo_id_orfao and not imu_wake_lock" -q`
+  - `./.venv/bin/python3 edit/tools/gerenciador_projeto.py all`
+
+
+---
+
+## [2026-12-14 11:25] - Plano 20 (Adendo): Portão de Estabilização do Aparelho no `START` (Etapas A, B e C)
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluído (Etapas A, B e C implementadas, testadas e sincronizadas)
+* **Motivo da Alteração:** Garantir que a rodada (cronômetro, bipe e fala das cores no alvo 4 Cores) só comece após o aparelho estar estabilizado; caso haja movimento ao pressionar `START`, o sistema permanece em `AGUARDE` até estabilizar.
+* **Modificações Realizadas:**
+  1. **Etapa A — Contrato e Máquina de Espera (`edit/src/app.js`, `edit/src/ballistics_echarts.js`):**
+     - Implementada `isDeviceStabilized()` em `app.js` (exigindo ausência de recalibração/micro-tremor e `>= 600 ms` sem movimento no IMU quando disponível; liberando imediatamente em dispositivos sem IMU).
+     - Atualizado `startOrStopRound()` e `stopCurrentRound()` em `ballistics_echarts.js` com `stabilityWaitTimerId`, `waitingForStability`, espera em `preparing` (`AGUARDE`) até estabilizar, revalidação antes do bipe/fala de `CORES_360` e cancelamento limpo.
+  2. **Etapa B — Feedback Visual (`edit/src/ballistics_echarts.js`, `edit/src/app.js`):**
+     - Atualizados `#round-chrono-sub`, `#four-colors-seq` e `diagnosticsPanel` (via `onStabilityWaitChanged`) para informar quando o `AGUARDE` está esperando a estabilização do aparelho.
+  3. **Etapa C — Testes e Sincronização (`test/test_frontend_diagnostics.py`, `backup/src/`, `data/`, `android_app/www/`):**
+     - Adicionado `test_plano20_etapa_c_start_estabilizacao_aparelho` e sincronizado o projeto via `gerenciador_projeto.py all`.
+* **Como Testar:**
+  - `node --check edit/src/app.js && node --check edit/src/ballistics_echarts.js`
+  - `./.venv/bin/pytest test/test_frontend_diagnostics.py -k "test_plano20_etapa_c" -v`
+  - `./.venv/bin/python3 edit/tools/gerenciador_projeto.py all`

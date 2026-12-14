@@ -95,5 +95,5 @@ flowchart LR
 | :---: | :--- | :--- | :---: |
 | **1** | Especificação do plano visual Desktop por pixels em `Regras/12_plano_visual_desktop_por_pixels.md` | `Regras/12_plano_visual_desktop_por_pixels.md` | `[x]` |
 | **2** | Reestruturação CSS Desktop (`1080px`, `1440px`, `1920px`) em grade `390px 1fr` para as 4 abas com orçamento de altura `calc(100vh - ...)` (zero scroll no Alvo/Câmera) | `edit/src/style.css`, `edit/src/index.html` | `[x]` |
-| **3** | Ajuste responsivo de redimensionamento dos 5 gráficos ECharts (`resizeAllCharts`) e validação automatizada na suíte `test/test_frontend_diagnostics.py` (15 Regras Proibitivas + invariantes Desktop `390px 1fr`) | `edit/src/ballistics_echarts.js`, `test/test_frontend_diagnostics.py` | `[ ]` |
-| **4** | Sincronização de produção (`gerenciador_projeto.py all`), execução da bateria completa de testes (`unittest`) e registro em `Regras/historico_alteracoes.md` | `backup/src/`, `data/`, `android_app/www/`, `Regras/historico_alteracoes.md` | `[ ]` |
+| **3** | Ajuste responsivo de redimensionamento dos 5 gráficos ECharts (`resizeAllCharts`) e validação automatizada na suíte `test/test_frontend_diagnostics.py` (15 Regras Proibitivas + invariantes Desktop `390px 1fr`) | `edit/src/ballistics_echarts.js`, `test/test_frontend_diagnostics.py` | `[x]` |
+| **4** | Sincronização de produção (`gerenciador_projeto.py all`), execução da bateria completa de testes (`unittest`) e registro em `Regras/historico_alteracoes.md` | `backup/src/`, `data/`, `android_app/www/`, `Regras/historico_alteracoes.md` | `[x]` |

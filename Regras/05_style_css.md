@@ -1,7 +1,7 @@
 # Diretrizes de regras que não podem conter no front-end css e html
 
 ❌ Gradientes roxo e azul
-❌ Cantos arredondados em excesso (acima de 4px)
+❌ Cantos arredondados em excesso (acima de 16px — padrão Nickelfox: 6px a 16px, sem botões em pílula 999px)
 ❌ Tipografia Inter
 ❌ Botões em formato de pílula
 ❌ Efeitos de brilho (glow) e pulso

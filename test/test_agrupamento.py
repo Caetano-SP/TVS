@@ -9,8 +9,11 @@ Valida as métricas matemáticas especificadas em Regras/especifica_o_de_requisi
 - Geração da elipse de dispersão e salvamento em test/output/
 """
 
+import json
+import subprocess
 import unittest
 from pathlib import Path
+import cv2
 import numpy as np
 import scipy.spatial.distance as dist
 from scipy.stats import chi2
@@ -152,6 +155,121 @@ class TestAgrupamentoBalistico(unittest.TestCase):
         self.assertTrue(grafico_path.exists(), "Falha ao salvar o gráfico de agrupamento.")
         print(f"\n[SUCESSO] Gráfico de métricas balísticas salvo em: {grafico_path}")
         print(f"[INFO] Disparos: {metricas['n']} | ES: {metricas['extreme_spread']:.2f}px | MR: {metricas['mean_radius']:.2f}px | MPI: ({mpi[0]:.1f}, {mpi[1]:.1f})")
+
+    def test_360virtu_31_masks_scoring_parity(self):
+        """Compara a pontuação vetorial 600x800 dos 3 novos perfis contra as 31 máscaras PNG originais."""
+        masks_root = BASE_DIR / "lib" / "TargetIdentifier-master" / "masks"
+        if not masks_root.exists():
+            self.skipTest("Diretorio masks/ de TargetIdentifier-master nao disponivel")
+
+        pts = [[x, y] for y in range(10, 800, 20) for x in range(10, 600, 20)]
+        js_code = """
+        const TA = require('./edit/src/ballistics_echarts.js');
+        const pts = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+        const out = {};
+        for (const prof of ['OLIMPICO_360', 'CORES_360', 'SILHUETA_360']) {
+          out[prof] = pts.map(([x, y]) => TA.evaluateShotZone(x, y, prof));
+        }
+        console.log(JSON.stringify(out));
+        """
+        proc = subprocess.run(["node", "-e", js_code], cwd=BASE_DIR, input=json.dumps(pts).encode(), capture_output=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8", errors="replace"))
+        js_scores = json.loads(proc.stdout.decode("utf-8"))
+
+        dst = np.float32([[0, 0], [599, 0], [599, 799], [0, 799]])
+
+        def warp_mask(path, src_pts):
+            mk = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+            M = cv2.getPerspectiveTransform(src_pts, dst)
+            w = cv2.warpPerspective(mk, M, (600, 800), flags=cv2.INTER_NEAREST, borderValue=255)
+            return w < 1
+
+        outer_oli = np.float32([[21.93, 21.93], [1629.99, 21.93], [1629.99, 2313.42], [21.93, 2313.42]])
+        oli_masks = [
+            (warp_mask(masks_root / "Alvo_olimpico" / f"Alvo_olimpico_mask{i}.png", outer_oli), p)
+            for i, p in enumerate([10, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1])
+        ]
+        oli_matches = 0
+        for (x, y), res in zip(pts, js_scores["OLIMPICO_360"]):
+            gt = next((p for m, p in oli_masks if m[y, x]), 0)
+            if res["points"] == gt:
+                oli_matches += 1
+        self.assertGreaterEqual(oli_matches / len(pts), 0.985)
+
+        outer_4c = np.float32([[18.27, 18.27], [1633.65, 18.27], [1633.65, 2320.73], [18.27, 2320.73]])
+        c_masks = [
+            (warp_mask(masks_root / "Alvo_4_cores" / f"Alvo_4_cores_mask{i}_{c}.png", outer_4c), p, c.upper())
+            for c in ["y", "g", "r", "b"]
+            for i, p in [(0, 5), (1, 4), (2, 3)]
+        ]
+        c_matches = 0
+        for (x, y), res in zip(pts, js_scores["CORES_360"]):
+            gt_p, gt_c = next(((p, c) for m, p, c in c_masks if m[y, x]), (0, None))
+            if res["points"] == gt_p and res.get("hitColor") == gt_c:
+                c_matches += 1
+        self.assertGreaterEqual(c_matches / len(pts), 0.99)
+
+        s_masks = (
+            [(warp_mask(masks_root / "Alvo_silhueta" / f"Alvo_silhueta_head_mask{i}.png", outer_oli), p, "head") for i, p in [(0, 5), (1, 4), (2, 3)]]
+            + [(warp_mask(masks_root / "Alvo_silhueta" / f"Alvo_silhueta_body_mask{i}.png", outer_oli), p, "body") for i, p in [(0, 5), (1, 4), (2, 3), (3, 2), (4, 1)]]
+        )
+        s_matches = 0
+        for (x, y), res in zip(pts, js_scores["SILHUETA_360"]):
+            gt_p, gt_r = next(((p, r) for m, p, r in s_masks if m[y, x]), (0, None))
+            if res["points"] == gt_p and res.get("region") == gt_r:
+                s_matches += 1
+        self.assertGreaterEqual(s_matches / len(pts), 0.975)
+
+    def test_360virtu_four_colors_routine_state_machine(self):
+        """Valida a máquina de estados da Rotina 4 Cores (24 tiros, pontuação na cor certa e 0/ERR na trocada)."""
+        js_code = """
+        const assert = require('assert');
+        const TA = require('./edit/src/ballistics_echarts.js');
+
+        for (let k = 0; k < 100; k++) {
+          const pairs = TA.createFourColorsRoutine();
+          assert.strictEqual(pairs.length, 6);
+          const counts = { R: 0, G: 0, B: 0, Y: 0 };
+          for (const [c1, c2] of pairs) {
+            assert.notStrictEqual(c1, c2);
+            counts[c1]++; counts[c2]++;
+          }
+          assert.deepStrictEqual(counts, { R: 3, G: 3, B: 3, Y: 3 });
+        }
+
+        const st = TA.getState();
+        st.profileOverride = 'CORES_360';
+        const fixedPairs = [['Y','G'], ['R','B'], ['Y','R'], ['G','B'], ['Y','B'], ['G','R']];
+        TA.startFourColorsRoutine(fixedPairs, true);
+        const centers = { Y: [163, 218], G: [438, 218], R: [163, 580], B: [438, 580] };
+        const wrong = { Y: 'G', G: 'Y', R: 'B', B: 'R' };
+        const shots = [];
+        let idx = 0;
+        for (const [c1, c2] of fixedPairs) {
+          for (const exp of [c1, c1, c2, c2]) {
+            const targetColor = (idx % 2 === 0) ? exp : wrong[exp];
+            const [x, y] = centers[targetColor];
+            const shot = { id: idx + 1, x, y, split: '0.35' };
+            shots.push(shot);
+            TA.enrichAndRecordShot(shot, shots);
+            if (idx % 2 === 0) {
+              assert.strictEqual(shot.points, 5);
+              assert.strictEqual(shot.zone, exp + '5');
+            } else {
+              assert.strictEqual(shot.points, -5);
+              assert.strictEqual(shot.zone, 'ERR');
+            }
+            idx++;
+          }
+        }
+        const summary = TA.computeRoundSummary(shots);
+        const fc = TA.getFourColorsState();
+        console.log(JSON.stringify({ shotNumber: fc.shotNumber, phase: fc.phase, grossPoints: summary.grossPoints, penaltyPoints: summary.penaltyPoints, points: summary.points }));
+        """
+        proc = subprocess.run(["node", "-e", js_code], cwd=BASE_DIR, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        res = json.loads(proc.stdout)
+        self.assertEqual(res, {"shotNumber": 24, "phase": "completed", "grossPoints": 60, "penaltyPoints": 60, "points": 0})
 
 if __name__ == "__main__":
     unittest.main()

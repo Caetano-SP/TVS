@@ -17,6 +17,18 @@
     "ALVO VIRTU A4": [0, 1, 2, 3]               // TL: 0, TR: 1, BR: 2, BL: 3
   };
 
+  // Alvos oficiais 360Virtu (lib/TargetIdentifier-master) usando DICT_5X5_250
+  const KNOWN_TARGETS_5X5 = {
+    "360VIRTU 4 CORES": [1, 4, 3, 2],           // TL: 1, TR: 4, BR: 3, BL: 2
+    "360VIRTU OLIMPICO": [5, 8, 7, 6],          // TL: 5, TR: 8, BR: 7, BL: 6
+    "360VIRTU SILHUETA": [9, 12, 11, 10]        // TL: 9, TR: 12, BR: 11, BL: 10
+  };
+
+  const KNOWN_TARGETS_BY_PREFIX = {
+    "DICT_4X4": KNOWN_TARGETS,
+    "DICT_5X5": KNOWN_TARGETS_5X5
+  };
+
   class ArUcoUniversalDetector {
     constructor() {
       this.dictionaries = (typeof global !== "undefined" && global.ARUCO_DICTIONARIES) || {};
@@ -38,7 +50,7 @@
         "DICT_7X7_250"
       ];
 
-      this.activeDictionaryName = "DICT_4X4_250";
+      this.activeDictionaryName = "DICT_5X5_250";
       this._lookupTables = this._buildLookupTables();
     }
 
@@ -729,9 +741,10 @@
         }
         if (idMap.size < 4) continue;
 
-        // 1. Verifica alvos conhecidos Mantis / Virtu A4 (DICT_4X4)
-        if (dictName.startsWith("DICT_4X4")) {
-          for (const [targetName, ids] of Object.entries(KNOWN_TARGETS)) {
+        // 1. Verifica alvos conhecidos Mantis / Virtu A4 (DICT_4X4) e 360Virtu (DICT_5X5)
+        for (const [prefix, targetCatalog] of Object.entries(KNOWN_TARGETS_BY_PREFIX)) {
+          if (!dictName.startsWith(prefix)) continue;
+          for (const [targetName, ids] of Object.entries(targetCatalog)) {
             const [tlId, trId, brId, blId] = ids;
             if (idMap.has(tlId) && idMap.has(trId) && idMap.has(brId) && idMap.has(blId)) {
               const quartet = [idMap.get(tlId), idMap.get(trId), idMap.get(brId), idMap.get(blId)];
@@ -742,6 +755,7 @@
                   br: quartet[2].center,
                   bl: quartet[3].center,
                   outerCorners: this._extractOuterCorners(quartet),
+                  markerBoxes: this._extractMarkerBoxes(quartet),
                   dictionary: dictName,
                   modelName: targetName
                 };
@@ -761,6 +775,7 @@
             br: ordered[2].center,
             bl: ordered[3].center,
             outerCorners: this._extractOuterCorners(ordered),
+            markerBoxes: this._extractMarkerBoxes(ordered),
             dictionary: dictName,
             modelName: `ALVO ${dictLabel}`
           };
@@ -801,6 +816,37 @@
         br: pickOuter(quartet[2]),
         bl: pickOuter(quartet[3])
       };
+    }
+
+    static _extractMarkerBoxes(quartet, pad = 8) {
+      const boxes = [];
+      for (const m of quartet) {
+        if (!m) continue;
+        if (m.corners && m.corners.length >= 4) {
+          let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+          for (const pt of m.corners) {
+            if (pt.x < minX) minX = pt.x;
+            if (pt.y < minY) minY = pt.y;
+            if (pt.x > maxX) maxX = pt.x;
+            if (pt.y > maxY) maxY = pt.y;
+          }
+          boxes.push({
+            minX: Math.floor(minX - pad),
+            minY: Math.floor(minY - pad),
+            maxX: Math.ceil(maxX + pad),
+            maxY: Math.ceil(maxY + pad)
+          });
+        } else if (m.center) {
+          const half = Math.max(12, Math.round((this._markerSide(m) || 24) * 0.6)) + pad;
+          boxes.push({
+            minX: Math.floor(m.center.x - half),
+            minY: Math.floor(m.center.y - half),
+            maxX: Math.ceil(m.center.x + half),
+            maxY: Math.ceil(m.center.y + half)
+          });
+        }
+      }
+      return boxes;
     }
 
     static _markerSide(m) {

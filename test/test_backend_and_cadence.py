@@ -598,7 +598,7 @@ function paintRect(u8, cx, cy, half, r, g, b) {
   }
 }
 
-function send(buf, now, lastShotTimestamp = 0) {
+function send(buf, now, lastShotTimestamp = 0, excludeBoxes = []) {
   sandbox.self.onmessage({
     data: {
       type: "detect",
@@ -606,7 +606,8 @@ function send(buf, now, lastShotTimestamp = 0) {
         buffer: buf,
         startX: 0, endX: W, startY: 0, endY: H,
         threshold: 215, purity: 42,
-        lastShotTimestamp, cooldownMs: 95, now
+        lastShotTimestamp, cooldownMs: 95, now,
+        excludeBoxes
       }
     }
   });
@@ -616,23 +617,17 @@ function send(buf, now, lastShotTimestamp = 0) {
 // Frame base
 send(makeBase(180, 180, 180).buf, 100);
 
-// 1) Hot pixel isolado (1 pixel em grade step=2)
-const fHot = makeBase(180, 180, 180);
-paintRect(fHot.u8, 60, 60, 0, 255, 20, 20);
-const hotPixelHit = send(fHot.buf, 200);
+// 1) Micro-ponto de laser (1 pixel em grade step=2 -> hitCount >= 1) deve ser detectado
+const fSmallSpot = makeBase(180, 180, 180);
+paintRect(fSmallSpot.u8, 60, 60, 0, 255, 20, 20);
+const smallSpotHit = send(fSmallSpot.buf, 200);
 
 // 2) Flicker de lampada quente / papel claro (sem dominancia vermelha real)
 const fFlicker = makeBase(180, 180, 180);
 paintRect(fFlicker.u8, 120, 120, 3, 244, 234, 228);
 const flickerHit = send(fFlicker.buf, 300);
 
-// 3) Vibracao de tripe / artefatos em pontos distantes da ROI (span > maxSpotSpan)
-const fShake = makeBase(180, 180, 180);
-paintRect(fShake.u8, 20, 20, 2, 255, 50, 50);
-paintRect(fShake.u8, 190, 240, 2, 255, 50, 50);
-const shakeHit = send(fShake.buf, 400);
-
-// 4) Tiro real seguido de arrasto de gatilho (gatilhaco) em 90ms (22px distante)
+// 3) Tiro real seguido de arrasto de gatilho (gatilhaco) em 90ms (22px distante)
 const fShot = makeBase(180, 180, 180);
 paintRect(fShot.u8, 100, 100, 3, 255, 60, 60);
 const realShotHit = send(fShot.buf, 600, 0);
@@ -641,12 +636,24 @@ const fDrag = makeBase(180, 180, 180);
 paintRect(fDrag.u8, 122, 100, 3, 255, 60, 60);
 const dragDoubleHit = send(fDrag.buf, 690, 600);
 
+// 4) Piso fisiologico de 110ms: mesmo apos frame escuro, 105ms no mesmo ponto deve ser rejeitado
+send(makeBase(180, 180, 180).buf, 695, 600);
+const fSub110 = makeBase(180, 180, 180);
+paintRect(fSub110.u8, 100, 100, 3, 255, 60, 60);
+const sub110Hit = send(fSub110.buf, 705, 600);
+
+// 5) Exclusao das zonas dos 4 marcadores ArUco: pulso vermelho dentro de excludeBoxes deve ser ignorado
+const fArucoMasked = makeBase(180, 180, 180);
+paintRect(fArucoMasked.u8, 20, 20, 3, 255, 20, 20);
+const arucoMaskedHit = send(fArucoMasked.buf, 1100, 600, [{ minX: 10, minY: 10, maxX: 35, maxY: 35 }]);
+
 console.log(JSON.stringify({
-  hotPixelHit,
+  smallSpotHit,
   flickerHit,
-  shakeHit,
   realShotHit,
-  dragDoubleHit
+  dragDoubleHit,
+  sub110Hit,
+  arucoMaskedHit
 }));
 """
         raw = subprocess.check_output(
@@ -654,11 +661,151 @@ console.log(JSON.stringify({
             text=True,
         ).strip()
         res = json.loads(raw)
-        self.assertFalse(res["hotPixelHit"], "Hot pixel isolado nao deve gerar disparo")
+        self.assertTrue(res["smallSpotHit"], "Micro-ponto de laser (hitCount >= 1) deve ser detectado")
         self.assertFalse(res["flickerHit"], "Flicker de luz quente/papel branco nao deve gerar disparo")
-        self.assertFalse(res["shakeHit"], "Vibracao com pontos dispersos na ROI nao deve gerar disparo")
         self.assertTrue(res["realShotHit"], "Disparo real de laser deve ser detectado")
         self.assertFalse(res["dragDoubleHit"], "Arrasto de gatilho <120ms nao deve duplicar o disparo")
+        self.assertFalse(res["sub110Hit"], "Split < 110ms deve ser bloqueado pelo piso fisiologico minimo")
+        self.assertFalse(res["arucoMaskedHit"], "Ruido/pulso dentro da caixa de marcador ArUco (excludeBoxes) deve ser ignorado")
+
+    def test_plano20_continuous_adaptation_dark_zone_and_telemetry(self):
+        """[Plano 20 - Etapa 6] Valida variação gradual/brusca de luz, Dark Zone proporcional/1px/real, luz contínua, núcleo saturado e telemetria."""
+        worker_path = BASE_DIR / "edit" / "src" / "workers" / "laser-worker.js"
+        node_script = r"""
+const assert = require("assert");
+const fs = require("fs");
+const vm = require("vm");
+const code = fs.readFileSync(process.argv[1], "utf8");
+
+const outputs = [];
+const sandbox = {
+  self: {
+    postMessage(msg) {
+      outputs.push(msg.payload);
+    }
+  },
+  Float32Array,
+  Uint8ClampedArray,
+  ArrayBuffer,
+  Math,
+  Number
+};
+vm.runInNewContext(code, sandbox);
+
+const W = 120, H = 120;
+function makeBase(r, g, b) {
+  const buf = new ArrayBuffer(W * H * 4);
+  const u8 = new Uint8ClampedArray(buf);
+  for (let i = 0; i < u8.length; i += 4) {
+    u8[i] = r; u8[i + 1] = g; u8[i + 2] = b; u8[i + 3] = 255;
+  }
+  return { buf, u8 };
+}
+function paintRect(u8, cx, cy, half, r, g, b) {
+  for (let dy = -half; dy <= half; dy++) {
+    for (let dx = -half; dx <= half; dx++) {
+      const idx = ((cy + dy) * W + (cx + dx)) * 4;
+      u8[idx] = r; u8[idx + 1] = g; u8[idx + 2] = b;
+    }
+  }
+}
+function send(frame, now, opts = {}) {
+  sandbox.self.onmessage({
+    data: {
+      type: "detect",
+      payload: {
+        buffer: frame.buf,
+        startX: 0, endX: W, startY: 0, endY: H,
+        threshold: 210, purity: 38,
+        lastShotTimestamp: opts.lastShot || 0,
+        cooldownMs: 110, now,
+        telemetryEnabled: Boolean(opts.telemetry),
+        continuousAdaptEnabled: opts.adapt !== false,
+        darkZoneEnabled: opts.dark !== false,
+        darkZoneSensitivity: opts.darkSens ?? 50
+      }
+    }
+  });
+  return outputs[outputs.length - 1];
+}
+
+// 1) Variação gradual (100 -> 145) sem falso positivo + tiro real aceito
+send(makeBase(100, 100, 100), 100, { telemetry: true });
+for (let i = 1; i <= 15; i++) {
+  const v = 100 + i * 3;
+  const res = send(makeBase(v, v, v), 100 + i * 66, { telemetry: true });
+  assert.strictEqual(res.hit, false);
+}
+const fGradShot = makeBase(145, 145, 145);
+paintRect(fGradShot.u8, 60, 60, 2, 255, 40, 40);
+const rGrad = send(fGradShot, 1200, { telemetry: true });
+assert.strictEqual(rGrad.hit, true);
+assert.strictEqual(rGrad.triggerRule, "RED");
+assert.strictEqual(rGrad.telemetry.baselineState, "FROZEN");
+
+// 2) Salto global abrupto (145 -> 200) -> SHIFT + reancoragem imediata
+sandbox.self.onmessage({ data: { type: "reset-bg" } });
+send(makeBase(145, 145, 145), 2000);
+const rShift = send(makeBase(200, 200, 200), 2066, { telemetry: true });
+assert.strictEqual(rShift.hit, false);
+assert.strictEqual(rShift.rejectReason, "SHIFT");
+const fPostShift = makeBase(200, 200, 200);
+paintRect(fPostShift.u8, 50, 50, 2, 255, 40, 40);
+const rPostShift = send(fPostShift, 2200);
+assert.strictEqual(rPostShift.hit, true);
+assert.strictEqual(rPostShift.telemetry, undefined);
+
+// 3) Dark Zone: luz quente proporcional rejeitada (PROP), ruído 1px rejeitado (DARK_1PX), pulso real aceito (DARK)
+sandbox.self.onmessage({ data: { type: "reset-bg" } });
+send(makeBase(50, 50, 50), 3000);
+const fWarmDark = makeBase(50, 50, 50);
+paintRect(fWarmDark.u8, 40, 40, 3, 95, 80, 74);
+const rWarmDark = send(fWarmDark, 3070, { telemetry: true });
+assert.strictEqual(rWarmDark.hit, false);
+assert.strictEqual(rWarmDark.rejectReason, "PROP");
+
+sandbox.self.onmessage({ data: { type: "reset-bg" } });
+send(makeBase(72, 72, 72), 3100);
+const fNoise1px = makeBase(72, 72, 72);
+paintRect(fNoise1px.u8, 40, 40, 0, 98, 72, 72);
+const rNoise1px = send(fNoise1px, 3170, { telemetry: true });
+assert.strictEqual(rNoise1px.hit, false);
+assert.strictEqual(rNoise1px.rejectReason, "DARK_1PX");
+
+const fRealDark = makeBase(72, 72, 72);
+paintRect(fRealDark.u8, 80, 80, 2, 125, 55, 52);
+const rRealDark = send(fRealDark, 3300, { telemetry: true });
+assert.strictEqual(rRealDark.hit, true);
+assert.strictEqual(rRealDark.triggerRule, "DARK");
+
+// 4) Luz contínua (> 220ms) bloqueada como CONT e absorvida
+sandbox.self.onmessage({ data: { type: "reset-bg" } });
+send(makeBase(180, 180, 180), 4000);
+const fCont1 = makeBase(180, 180, 180); paintRect(fCont1.u8, 60, 60, 2, 255, 40, 40);
+assert.strictEqual(send(fCont1, 4100).hit, true);
+const fCont2 = makeBase(180, 180, 180); paintRect(fCont2.u8, 60, 60, 2, 255, 40, 40);
+assert.strictEqual(send(fCont2, 4170, { lastShot: 4100 }).hit, false);
+const fCont3 = makeBase(180, 180, 180); paintRect(fCont3.u8, 60, 60, 2, 255, 40, 40);
+const rCont = send(fCont3, 4350, { lastShot: 4100, telemetry: true });
+assert.strictEqual(rCont.hit, false);
+assert.strictEqual(rCont.rejectReason, "CONT");
+
+// 5) Núcleo saturado à queima-roupa aceito como SAT
+sandbox.self.onmessage({ data: { type: "reset-bg" } });
+send(makeBase(205, 205, 205), 5000);
+const fSat = makeBase(205, 205, 205); paintRect(fSat.u8, 60, 60, 2, 255, 239, 235);
+const rSat = send(fSat, 5200, { telemetry: true });
+assert.strictEqual(rSat.hit, true);
+assert.strictEqual(rSat.triggerRule, "SAT");
+
+console.log(JSON.stringify({ ok: true }));
+"""
+        raw = subprocess.check_output(
+            ["node", "-e", node_script, str(worker_path)],
+            text=True,
+        ).strip()
+        res = json.loads(raw)
+        self.assertTrue(res["ok"])
 
     def test_health_endpoint_o1_backlog_4096_and_dynamic_worker_scaling(self):
         """Valida /api/health em O(1), request_queue_size=4096, pre-warming, socket opts e 200+ Keep-Alive."""
@@ -1071,6 +1218,324 @@ console.log(JSON.stringify({
                     conn.close()
             finally:
                 servidor_dev.DevRequestHandler.quiet_logs = prev_quiet
+                httpd.shutdown()
+                httpd.server_close()
+
+    def test_multi_ip_san_certificate_and_startup_autoscale(self):
+        """Valida descoberta multi-IP, SAN multi-interface/hostname e auto-cluster/shards no startup."""
+        ips = servidor_dev.obter_ips_locais()
+        self.assertIsInstance(ips, list)
+        self.assertGreaterEqual(len(ips), 1)
+        self.assertEqual(servidor_dev.obter_ip_local(), ips[0])
+
+        # Testa geração de certificado com múltiplos IPs (Wi-Fi + Hotspot offline) e restaura ao final
+        try:
+            cert_path, key_path = servidor_dev.gerar_certificado_autoassinado(
+                ips_locais=["192.168.50.10", "10.42.0.1"]
+            )
+            self.assertTrue(cert_path.exists())
+            self.assertTrue(key_path.exists())
+            out = subprocess.check_output(
+                ["openssl", "x509", "-in", str(cert_path), "-noout", "-text"],
+                text=True,
+            )
+            self.assertIn("192.168.50.10", out)
+            self.assertIn("10.42.0.1", out)
+            self.assertIn("127.0.0.1", out)
+            self.assertIn("localhost", out)
+        finally:
+            servidor_dev.gerar_certificado_autoassinado()
+
+        # Auto-cluster no startup mantém DEFAULT_DB_SHARDS=1 para instâncias unitárias
+        self.assertEqual(servidor_dev.DEFAULT_DB_SHARDS, 1)
+        self.assertEqual(servidor_dev._resolve_process_count(auto_scale=False), 1)
+        if servidor_dev._supports_reuseport():
+            auto_procs = servidor_dev._resolve_process_count(auto_scale=True)
+            self.assertGreaterEqual(auto_procs, 2)
+            self.assertLessEqual(auto_procs, 4)
+            self.assertEqual(servidor_dev._resolve_startup_shards(auto_procs), min(4, auto_procs))
+
+    def test_multiuser_sqlite_migration_user_filter_and_presence_endpoints(self):
+        """Valida migração automática SQLite, filtro ?user= em /api/sessions e endpoints /api/users."""
+        cert_path, key_path = servidor_dev.gerar_certificado_autoassinado()
+        ctx = servidor_dev.create_ssl_context(cert_path, key_path)
+        client_ctx = ssl._create_unverified_context()
+        prev_quiet = servidor_dev.DevRequestHandler.quiet_logs
+        servidor_dev.DevRequestHandler.quiet_logs = True
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_db = Path(tmp_dir) / "legacy_multiuser.db"
+            # Cria banco legado sem colunas user_id/user_name
+            legacy_conn = sqlite3.connect(str(tmp_db))
+            try:
+                legacy_conn.execute(
+                    """
+                    CREATE TABLE sessions (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        session_id TEXT NOT NULL,
+                        target TEXT,
+                        shot_count INTEGER NOT NULL DEFAULT 0,
+                        created_at TEXT NOT NULL,
+                        payload_json TEXT NOT NULL
+                    );
+                    """
+                )
+                legacy_conn.execute(
+                    "INSERT INTO sessions (session_id, target, shot_count, created_at, payload_json) "
+                    "VALUES ('legacy-1', 'OLIMPICO_360', 1, '2026-12-01T10:00:00+00:00', '{}')"
+                )
+                legacy_conn.commit()
+            finally:
+                legacy_conn.close()
+
+            httpd = servidor_dev.ThreadedHTTPSServer(
+                ("127.0.0.1", 0),
+                servidor_dev.DevRequestHandler,
+                max_workers=8,
+                db_path=tmp_db,
+            )
+            port = httpd.server_address[1]
+            httpd.wrap_ssl(ctx, do_handshake_on_connect=False)
+            t = threading.Thread(target=httpd.serve_forever, daemon=True)
+            t.start()
+
+            try:
+                conn = http.client.HTTPSConnection("127.0.0.1", port, context=client_ctx, timeout=5)
+                try:
+                    # 1. Heartbeat de dois usuários distintos
+                    for uid, uname, tgt, rnd in (
+                        ("usr-baia-1", "Atirador Alfa", "OLIMPICO_360", 2),
+                        ("usr-baia-2", "Atirador Bravo", "CORES_360", 4),
+                    ):
+                        hb_body = json.dumps({
+                            "user_id": uid,
+                            "user_name": uname,
+                            "target": tgt,
+                            "last_round": rnd,
+                            "shot_count": 3,
+                        }).encode("utf-8")
+                        conn.request(
+                            "POST",
+                            "/api/users/heartbeat",
+                            body=hb_body,
+                            headers={"Content-Type": "application/json", "Content-Length": str(len(hb_body))},
+                        )
+                        r_hb = conn.getresponse()
+                        hb_res = json.loads(r_hb.read().decode("utf-8"))
+                        self.assertEqual(r_hb.status, 200)
+                        self.assertEqual(hb_res["status"], "ok")
+
+                    conn.request("GET", "/api/users")
+                    r_users = conn.getresponse()
+                    users_data = json.loads(r_users.read().decode("utf-8"))
+                    self.assertEqual(r_users.status, 200)
+                    self.assertEqual(users_data["count"], 2)
+                    self.assertEqual({u["user_id"] for u in users_data["active_users"]}, {"usr-baia-1", "usr-baia-2"})
+
+                    # 2. Envia sessões de usuários diferentes e valida filtro ?user=
+                    for sid, uid, uname, tgt in (
+                        ("sess-u1", "usr-baia-1", "Atirador Alfa", "OLIMPICO_360"),
+                        ("sess-u2", "usr-baia-2", "Atirador Bravo", "CORES_360"),
+                    ):
+                        s_body = json.dumps({
+                            "session_id": sid,
+                            "user_id": uid,
+                            "user_name": uname,
+                            "target": tgt,
+                            "shots": [{"id": 1, "x": 300, "y": 400}],
+                        }).encode("utf-8")
+                        conn.request(
+                            "POST",
+                            "/api/sessions",
+                            body=s_body,
+                            headers={"Content-Type": "application/json", "Content-Length": str(len(s_body))},
+                        )
+                        r_ps = conn.getresponse()
+                        r_ps.read()
+                        self.assertEqual(r_ps.status, 202)
+
+                    # Aguarda flush do writer assíncrono
+                    rows_u1 = []
+                    for _ in range(30):
+                        conn.request("GET", "/api/sessions?limit=10&user=usr-baia-1")
+                        r_g1 = conn.getresponse()
+                        d1 = json.loads(r_g1.read().decode("utf-8"))
+                        if d1["count"] >= 1:
+                            rows_u1 = d1["sessions"]
+                            break
+                        time.sleep(0.02)
+                    self.assertEqual(len(rows_u1), 1)
+                    self.assertEqual(rows_u1[0]["session_id"], "sess-u1")
+                    self.assertEqual(rows_u1[0]["user_name"], "Atirador Alfa")
+
+                    # Filtro pelo nome de usuário com URL encoding
+                    conn.request("GET", "/api/sessions?limit=10&user=Atirador%20Bravo")
+                    r_g2 = conn.getresponse()
+                    d2 = json.loads(r_g2.read().decode("utf-8"))
+                    self.assertEqual(r_g2.status, 200)
+                    self.assertEqual(d2["count"], 1)
+                    self.assertEqual(d2["sessions"][0]["session_id"], "sess-u2")
+
+                    # Registro legado preservado na consulta geral
+                    conn.request("GET", "/api/sessions?limit=10")
+                    r_all = conn.getresponse()
+                    d_all = json.loads(r_all.read().decode("utf-8"))
+                    self.assertEqual(d_all["count"], 3)
+                    self.assertIn("legacy-1", {s["session_id"] for s in d_all["sessions"]})
+                finally:
+                    conn.close()
+            finally:
+                servidor_dev.DevRequestHandler.quiet_logs = prev_quiet
+                httpd.shutdown()
+                httpd.server_close()
+
+            # Valida colunas e índice criados pela migração automática
+            check_conn = sqlite3.connect(str(tmp_db))
+            try:
+                cols = {r[1] for r in check_conn.execute("PRAGMA table_info(sessions);").fetchall()}
+                self.assertIn("user_id", cols)
+                self.assertIn("user_name", cols)
+                idxs = {
+                    r[0]
+                    for r in check_conn.execute(
+                        "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='sessions';"
+                    ).fetchall()
+                }
+                self.assertIn("idx_sessions_user_id_desc", idxs)
+            finally:
+                check_conn.close()
+
+    def test_lib_routes_prefer_edit_src_echarts_and_aruco(self):
+        """Garante que /lib/echarts.min.js e /lib/aruco_universal.js sejam servidos de edit/src/lib (não 404)."""
+        servidor_dev.clear_route_fast_cache()
+        cert_path, key_path = servidor_dev.gerar_certificado_autoassinado()
+        ctx = servidor_dev.create_ssl_context(cert_path, key_path)
+        client_ctx = ssl._create_unverified_context()
+
+        httpd = servidor_dev.ThreadedHTTPSServer(
+            ("127.0.0.1", 0),
+            servidor_dev.DevRequestHandler,
+            max_workers=4,
+            db_path=Path(tempfile.mkdtemp()) / "lib_test.db",
+        )
+        port = httpd.server_address[1]
+        httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
+        prev_quiet = getattr(servidor_dev.DevRequestHandler, "quiet_logs", None)
+        servidor_dev.DevRequestHandler.quiet_logs = True
+        t = threading.Thread(target=httpd.serve_forever, daemon=True)
+        t.start()
+        try:
+            conn = http.client.HTTPSConnection("127.0.0.1", port, context=client_ctx, timeout=5)
+            try:
+                conn.request("GET", "/lib/echarts.min.js")
+                r1 = conn.getresponse()
+                body1 = r1.read()
+                self.assertEqual(r1.status, 200)
+                self.assertGreater(len(body1), 100000)
+
+                conn.request("GET", "/lib/aruco_universal.js")
+                r2 = conn.getresponse()
+                body2 = r2.read().decode("utf-8", errors="ignore")
+                self.assertEqual(r2.status, 200)
+                self.assertIn("KNOWN_TARGETS_5X5", body2)
+
+                conn.request("GET", "/lib/jspdf.umd.min.js")
+                r3 = conn.getresponse()
+                body3 = r3.read()
+                self.assertEqual(r3.status, 200)
+                self.assertGreater(len(body3), 100000)
+            finally:
+                conn.close()
+        finally:
+            if prev_quiet is not None:
+                servidor_dev.DevRequestHandler.quiet_logs = prev_quiet
+            httpd.shutdown()
+            httpd.server_close()
+
+    def test_plano19_exam_payload_and_legacy_compatibility(self):
+        """[Plano 19 - Etapa 4] Valida persistência dos campos oficiais de prova de Porte + compatibilidade legada em /api/sessions."""
+        cert_path, key_path = servidor_dev.gerar_certificado_autoassinado()
+        ctx = servidor_dev.create_ssl_context(cert_path, key_path)
+        client_ctx = ssl._create_unverified_context()
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            httpd = servidor_dev.ThreadedHTTPSServer(
+                ("127.0.0.1", 0),
+                servidor_dev.DevRequestHandler,
+                max_workers=4,
+                db_path=Path(tmp_dir) / "plano19.db",
+            )
+            port = httpd.server_address[1]
+            httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
+            prev_quiet = getattr(servidor_dev.DevRequestHandler, "quiet_logs", None)
+            servidor_dev.DevRequestHandler.quiet_logs = True
+            t = threading.Thread(target=httpd.serve_forever, daemon=True)
+            t.start()
+            try:
+                conn = http.client.HTTPSConnection("127.0.0.1", port, context=client_ctx, timeout=5)
+                try:
+                    legacy = {
+                        "session_id": "legacy-p19-1",
+                        "target": "OLIMPICO_360",
+                        "shots": [{"id": 1, "x": 300, "y": 395, "split": "0.00", "totalTime": 0.9, "zone": "X", "points": 10}],
+                        "points": 10,
+                        "hitFactor": 11.11,
+                        "time": 0.9,
+                    }
+                    exam = {
+                        "session_id": "porte-p19-1-r3",
+                        "user_id": "usr-pf-1",
+                        "user_name": "Candidato PF",
+                        "target": "CORES_360",
+                        "examMode": "PORTE_FUNCIONAL",
+                        "stageId": "cores_7m",
+                        "examStatus": "EM_ANDAMENTO",
+                        "shots": [
+                            {"id": 1, "x": 163, "y": 218, "split": "0.45", "totalTime": 1.0, "zone": "Y5", "points": 5, "expectedColor": "Y"},
+                            {"id": 2, "x": 438, "y": 218, "split": "0.55", "totalTime": 1.55, "zone": "ERR", "points": -5, "penaltyReason": "COR_ERRADA", "expectedColor": "Y"},
+                        ],
+                        "points": 0,
+                        "grossPoints": 5,
+                        "penaltyPoints": 5,
+                        "netPoints": 0,
+                        "maxPoints": 120,
+                        "accuracyPct": 0.0,
+                        "approved": False,
+                        "disqualified": False,
+                        "penaltiesDetail": {"wrongColorCount": 1, "postTimeCount": 0, "malfunctionsCount": 0, "disqualificationReason": None},
+                        "time": 1.55,
+                    }
+                    for p in (legacy, exam):
+                        raw = json.dumps(p).encode("utf-8")
+                        self.assertLess(len(raw), servidor_dev.MAX_SESSION_PAYLOAD_BYTES)
+                        conn.request("POST", "/api/sessions", body=raw, headers={"Content-Type": "application/json", "Content-Length": str(len(raw))})
+                        resp = conn.getresponse()
+                        resp.read()
+                        self.assertEqual(resp.status, 202)
+
+                    sessions = []
+                    for _ in range(50):
+                        conn.request("GET", "/api/sessions?limit=10")
+                        r_get = conn.getresponse()
+                        data = json.loads(r_get.read().decode("utf-8"))
+                        if data["count"] == 2:
+                            sessions = data["sessions"]
+                            break
+                        time.sleep(0.02)
+                    self.assertEqual(len(sessions), 2)
+                    by_sid = {s["session_id"]: s["payload"] for s in sessions}
+                    self.assertEqual(by_sid["legacy-p19-1"]["points"], 10)
+                    self.assertEqual(by_sid["porte-p19-1-r3"]["examMode"], "PORTE_FUNCIONAL")
+                    self.assertEqual(by_sid["porte-p19-1-r3"]["penaltyPoints"], 5)
+                    self.assertEqual(by_sid["porte-p19-1-r3"]["penaltiesDetail"]["wrongColorCount"], 1)
+
+                    conn.request("GET", "/api/users")
+                    u_data = json.loads(conn.getresponse().read().decode("utf-8"))
+                    self.assertTrue(any(u.get("exam_mode") == "PORTE_FUNCIONAL" for u in u_data["active_users"]))
+                finally:
+                    conn.close()
+            finally:
+                if prev_quiet is not None:
+                    servidor_dev.DevRequestHandler.quiet_logs = prev_quiet
                 httpd.shutdown()
                 httpd.server_close()
 

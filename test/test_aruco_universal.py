@@ -169,6 +169,29 @@ class TestArucoUniversal(unittest.TestCase):
         self.assertGreater(corners["outerCorners"]["br"]["x"], corners["br"]["x"])
         self.assertGreater(corners["outerCorners"]["br"]["y"], corners["br"]["y"])
 
+    def test_360virtu_real_targets_dict_5x5_parity(self):
+        """Valida os 3 alvos reais 360Virtu (DICT_5X5_250) de lib/TargetIdentifier-master/."""
+        cases = [
+            ("aruco_olimpico.jpg", [5, 6, 7, 8], "360VIRTU OLIMPICO"),
+            ("aruco_4_cores.jpg", [1, 2, 3, 4], "360VIRTU 4 CORES"),
+            ("aruco_silhueta.jpg", [9, 10, 11, 12], "360VIRTU SILHUETA"),
+        ]
+        target_dir = BASE_DIR / "lib" / "TargetIdentifier-master"
+        for filename, expected_ids, expected_model in cases:
+            with self.subTest(target=filename):
+                img_path = target_dir / filename
+                self.assertTrue(img_path.exists(), f"Imagem de referencia ausente: {img_path}")
+                im = cv2.imread(str(img_path))
+                self.assertIsNotNone(im)
+                h, w = im.shape[:2]
+                js_res = run_js_detector(cv2.cvtColor(im, cv2.COLOR_BGR2RGBA).tobytes(), w, h, 640)
+                self.assertEqual(sorted(m["id"] for m in js_res["markers"]), expected_ids)
+                self.assertTrue(all(m["dictionary"] == "DICT_5X5_250" for m in js_res["markers"]))
+                corners = js_res["corners"]
+                self.assertIsNotNone(corners)
+                self.assertEqual(corners["dictionary"], "DICT_5X5_250")
+                self.assertEqual(corners["modelName"], expected_model)
+
 
 if __name__ == "__main__":
     unittest.main()

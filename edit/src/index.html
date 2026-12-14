@@ -3,35 +3,48 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#f0f2f5" />
-  <title>TARGETS VIRTU — Estação Balística</title>
+  <meta name="theme-color" content="#171821" />
+  <title>360Virtu · Target Studio — Estação Balística</title>
   <link rel="stylesheet" href="style.css" />
 </head>
-<body>
+<body class="dark-mode">
   <div class="app-shell">
-    <!-- Cabeçalho Unificado -->
+    <!-- Cabeçalho Horizontal Nickelfox (Sem Sidebar Lateral) -->
     <header class="site-header">
-      <div class="header-brand">
-        <svg class="icon-svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
-          <circle cx="12" cy="12" r="9"></circle>
-          <circle cx="12" cy="12" r="4"></circle>
-          <line x1="12" y1="1" x2="12" y2="5"></line>
-          <line x1="12" y1="19" x2="12" y2="23"></line>
-          <line x1="1" y1="12" x2="5" y2="12"></line>
-          <line x1="19" y1="12" x2="23" y2="12"></line>
-        </svg>
-        <div>
-          <h1>TARGETS VIRTU</h1>
-          <span class="header-subtitle">Sensor Óptico ArUco (4x4 - 7x7)</span>
-        </div>
-      </div>
-
-      <!-- Navegação Desktop (oculta no mobile <= 1079px) -->
+      <!-- Navegação Horizontal Desktop estilo NavItem (oculta no mobile <= 1079px) -->
       <nav class="header-nav-desktop" aria-label="Navegação Principal">
-        <button type="button" class="nav-desktop-btn active" data-target="camera">Câmera</button>
-        <button type="button" class="nav-desktop-btn" data-target="alvo">Alvo</button>
-        <button type="button" class="nav-desktop-btn" data-target="estatisticas">Estatísticas</button>
-        <button type="button" class="nav-desktop-btn" data-target="ajustes">Ajustes</button>
+        <button type="button" class="nav-desktop-btn active" data-target="camera">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+            <circle cx="12" cy="13" r="4"></circle>
+          </svg>
+          <span>Câmera</span>
+        </button>
+        <button type="button" class="nav-desktop-btn" data-target="alvo">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"></circle>
+            <circle cx="12" cy="12" r="4"></circle>
+            <line x1="12" y1="2" x2="12" y2="6"></line>
+            <line x1="12" y1="18" x2="12" y2="22"></line>
+          </svg>
+          <span>Alvo</span>
+        </button>
+        <button type="button" class="nav-desktop-btn" data-target="estatisticas">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+            <line x1="4" y1="20" x2="20" y2="20"></line>
+            <rect x="6" y="11" width="3" height="6"></rect>
+            <rect x="11" y="7" width="3" height="10"></rect>
+            <rect x="16" y="4" width="3" height="13"></rect>
+          </svg>
+          <span>Estatísticas</span>
+        </button>
+        <button type="button" class="nav-desktop-btn" data-target="ajustes">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06-2 2-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21h-3v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06-2-2 .06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3v-3h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06 2-2 .06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3h3v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06 2 2-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.38.22.8.34 1.24.34H21v3h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+          <span>Ajustes</span>
+        </button>
       </nav>
 
       <div class="header-telemetry">
@@ -46,23 +59,30 @@
           <span id="target-model-label" class="sr-only"></span>
           <span id="diagnostics-panel" class="sr-only"></span>
         </div>
+        <button id="btn-theme-quick" type="button" class="theme-quick-btn" aria-label="Alternar tema claro/escuro" title="Alternar tema claro/escuro">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <line x1="12" y1="2" x2="12" y2="4"></line>
+            <line x1="12" y1="20" x2="12" y2="22"></line>
+            <line x1="4.93" y1="4.93" x2="6.34" y2="6.34"></line>
+            <line x1="17.66" y1="17.66" x2="19.07" y2="19.07"></line>
+            <line x1="2" y1="12" x2="4" y2="12"></line>
+            <line x1="20" y1="12" x2="22" y2="12"></line>
+            <line x1="6.34" y1="17.66" x2="4.93" y2="19.07"></line>
+            <line x1="19.07" y1="4.93" x2="17.66" y2="6.34"></line>
+          </svg>
+        </button>
       </div>
     </header>
 
-    <!-- Workspace Principal (Mobile: 1 aba por vez | Desktop >= 1080px: 2 colunas) -->
+    <!-- Workspace Principal (Mobile: 1 aba por vez | Desktop >= 1080px: 390px 1fr) -->
     <main class="main-layout" id="workspace">
-      <!-- Coluna Esquerda / Desktop: Câmera + Alvo -->
       <div class="left-column">
         <!-- ABA 1: CÂMERA (Permission Gate sem Auto-Start) -->
         <section class="card tab-card active-tab" id="panel-camera" data-tab="camera">
-          <div class="card-header-clean">
-            <span class="label-small">SENSOR ÓPTICO ARUCO</span>
-            <span class="tag-flat">100% OFFLINE</span>
-          </div>
-
           <div class="permission-gate" id="camera-permission-gate">
             <div class="permission-icon">
-              <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
                 <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
                 <circle cx="12" cy="13" r="4"></circle>
               </svg>
@@ -76,13 +96,13 @@
               <p class="camera-error-msg" id="camera-error-msg"></p>
             </div>
             <div class="form-group">
-              <label for="camera-select" class="label-small">LENTE DE ENTRADA</label>
+              <label for="camera-select" class="label-small">Lente de Entrada</label>
               <select id="camera-select" class="select-clean">
                 <option value="">Câmera Traseira (Padrão)</option>
               </select>
             </div>
             <button id="btn-authorize-camera" type="button" class="btn btn-primary-action" style="width: 100%;">
-              ATIVAR CÂMERA E DETECTAR ALVO
+              Ativar Câmera e Detectar Alvo
             </button>
           </div>
 
@@ -107,11 +127,17 @@
               </div>
 
               <div class="camera-action-row">
+                <button id="btn-start-aruco-calibration" type="button" class="btn btn-primary-action">
+                  Iniciar Calibração ArUco
+                </button>
                 <button id="btn-recalibrate" type="button" class="btn btn-secondary-action">
-                  TROCAR LENTE / RECALIBRAR
+                  Trocar Lente / Recalibrar
                 </button>
                 <button id="btn-manual-calibrate" type="button" class="btn btn-secondary-action">
-                  CALIBRAR MANUAL (4 PONTOS)
+                  Calibrar Manual (4 Pontos)
+                </button>
+                <button id="btn-stop-camera" type="button" class="btn btn-danger-action">
+                  Desligar Câmera
                 </button>
               </div>
             </div>
@@ -140,20 +166,26 @@
             <div class="round-header-strip">
               <div class="round-header-top">
                 <span class="round-badge" id="round-badge-num">RODADA 1</span>
+                <span class="exam-status-chip status-neutral" id="exam-status-chip">TREINO LIVRE</span>
                 <span class="target-simple-telemetry" id="target-shots-inline">0 DISPAROS</span>
-                <span class="target-simple-telemetry" id="target-last-xy">Último: --</span>
-                <span class="recognition-badge" id="target-recognition-info">ALVO VIRTU A4 (X..5) | Área 40.6%</span>
               </div>
 
               <div class="target-toolbar-row">
                 <div class="toolbar-field">
-                  <label for="target-profile-select" class="label-small">PERFIL</label>
+                  <label for="exam-mode-select" class="label-small">Modalidade</label>
+                  <select id="exam-mode-select" class="select-compact">
+                    <option value="TREINO_LIVRE" selected>Treino Livre / Precisão</option>
+                    <option value="PORTE_DEFESA">Porte · Defesa Pessoal</option>
+                    <option value="PORTE_FUNCIONAL">Porte · Funcional Condicionado</option>
+                  </select>
+                </div>
+                <div class="toolbar-field">
+                  <label for="target-profile-select" class="label-small">Perfil do Alvo</label>
                   <select id="target-profile-select" class="select-compact">
-                    <option value="AUTO">AUTO (VISÃO + ARUCO)</option>
-                    <option value="VIRTU_A4">ALVO VIRTU A4 (X..5)</option>
-                    <option value="IPSC">IPSC (A / C / D)</option>
-                    <option value="IDPA">IDPA (-0 / -1 / -3)</option>
-                    <option value="B27">SILHUETA B-27</option>
+                    <option value="AUTO">Automático (ArUco 5x5)</option>
+                    <option value="OLIMPICO_360">Alvo Olímpico (10..1)</option>
+                    <option value="CORES_360">Alvo 4 Cores (Rotina 24 Tiros)</option>
+                    <option value="SILHUETA_360">Alvo Silhueta SAT (5..1)</option>
                   </select>
                 </div>
                 <label class="inline-check-label" for="chk-show-zones">
@@ -161,153 +193,228 @@
                   <span>Zonas</span>
                 </label>
                 <button id="btn-rescan-area" type="button" class="btn btn-secondary-action btn-compact">
-                  RECONHECER ÁREA
+                  Reconhecer Área
+                </button>
+              </div>
+
+              <!-- Barra de Progresso de Etapas da Prova (visível em PORTE_DEFESA / PORTE_FUNCIONAL) -->
+              <div class="exam-stage-bar" id="exam-stage-bar" hidden></div>
+
+              <!-- Controles Operacionais da Prova / Acessibilidade -->
+              <div class="exam-controls-row" id="exam-controls-row">
+                <div class="toolbar-field toolbar-field-sm" id="silhueta-split-field" hidden>
+                  <label for="silhueta-split-select" class="label-small">Séries Silhueta</label>
+                  <select id="silhueta-split-select" class="select-compact">
+                    <option value="2x5" selected>2x5 tiros (20s)</option>
+                    <option value="1x10">1x10 tiros (40s)</option>
+                  </select>
+                </div>
+                <label class="inline-check-label" for="chk-colorblind-mode">
+                  <input type="checkbox" id="chk-colorblind-mode" />
+                  <span>Daltônico 1-4</span>
+                </label>
+                <button id="btn-next-stage" type="button" class="btn btn-secondary-action btn-compact" hidden>
+                  Avançar Etapa
+                </button>
+                <button id="btn-register-pane" type="button" class="btn btn-secondary-action btn-compact" hidden>
+                  Registrar Pane
+                </button>
+                <button id="btn-eliminate-safety" type="button" class="btn btn-danger-outline btn-compact" hidden>
+                  Infração / Eliminar
                 </button>
               </div>
             </div>
 
-            <!-- Painel Telemetria da Rodada -->
-            <div class="round-kpi-grid">
-              <div class="round-kpi-box">
-                <span class="label-small">CRONÔMETRO</span>
-                <div class="round-kpi-val" id="round-chrono">0.0s</div>
+            <!-- Painel Tático Rotina 4 Cores (visível apenas quando CORES_360 está ativo) -->
+            <div class="four-colors-banner" id="four-colors-banner" hidden>
+              <div class="four-colors-header">
+                <span class="label-small">Rotina 4 Cores (24 Tiros)</span>
+                <span class="four-colors-progress" id="four-colors-progress">PRONTO (0/24)</span>
               </div>
-              <div class="round-kpi-box">
-                <span class="label-small">HIT FACTOR</span>
-                <div class="round-kpi-val accent-val" id="round-hf">0.00</div>
-              </div>
-              <div class="round-kpi-box">
-                <span class="label-small">PONTOS</span>
-                <div class="round-kpi-val" id="round-points">0</div>
-              </div>
-              <div class="round-kpi-box">
-                <span class="label-small">ÚLTIMA ZONA</span>
-                <div class="round-kpi-val" id="round-last-zone">-</div>
+              <div class="four-colors-seq" id="four-colors-seq">
+                Clique em START para sortear as 6 séries de cores.
               </div>
             </div>
 
-            <!-- Controles de Rodada -->
-            <div class="round-actions-row">
-              <button id="btn-start-round" type="button" class="btn btn-primary-action">
-                INICIAR RODADA
-              </button>
-              <button id="btn-new-round" type="button" class="btn btn-secondary-action">
-                NOVA RODADA
-              </button>
-              <button id="btn-clear-shots" type="button" class="btn btn-danger-action">
-                LIMPAR
+            <!-- Painel Telemetria da Rodada (4 sub-cards SaleCard em #171821) -->
+            <div class="round-kpi-grid">
+              <div class="round-kpi-box">
+                <span class="kpi-icon-badge kpi-icon-amber" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+                    <circle cx="12" cy="13" r="8"></circle>
+                    <line x1="12" y1="9" x2="12" y2="13"></line>
+                    <line x1="12" y1="13" x2="15" y2="15"></line>
+                    <line x1="9" y1="2" x2="15" y2="2"></line>
+                  </svg>
+                </span>
+                <div class="round-kpi-val" id="round-chrono">0.0s</div>
+                <span class="label-small" id="round-chrono-label">Tempo da Série</span>
+                <span class="kpi-sub kpi-amber" id="round-chrono-sub">Cronômetro livre</span>
+              </div>
+
+              <div class="round-kpi-box">
+                <span class="kpi-icon-badge kpi-icon-mint" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+                    <polyline points="22 12 18 12 15 20 9 4 6 12 2 12"></polyline>
+                  </svg>
+                </span>
+                <div class="round-kpi-val accent-val" id="round-accuracy-pct">0.0%</div>
+                <span class="label-small">Aproveitamento</span>
+                <span class="kpi-sub kpi-mint" id="round-accuracy-sub">Meta: &gt;= 60%</span>
+              </div>
+
+              <div class="round-kpi-box">
+                <span class="kpi-icon-badge kpi-icon-green" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+                    <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+                    <polyline points="8 12 11 15 16 9"></polyline>
+                  </svg>
+                </span>
+                <div class="round-kpi-val" id="round-points">0</div>
+                <span class="label-small">Pontuação</span>
+                <span class="kpi-sub kpi-green" id="round-points-sub">Soma da rodada</span>
+              </div>
+
+              <div class="round-kpi-box">
+                <span class="kpi-icon-badge kpi-icon-cyan" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+                    <circle cx="12" cy="12" r="8"></circle>
+                    <circle cx="12" cy="12" r="3"></circle>
+                  </svg>
+                </span>
+                <div class="round-kpi-val" id="round-last-zone">-</div>
+                <span class="label-small">Status / Zona</span>
+                <span class="kpi-sub kpi-cyan" id="round-status-sub">Impacto atual</span>
+              </div>
+            </div>
+
+            <!-- Banner exibido ao concluir prova prática (Porte) -->
+            <div class="exam-complete-banner" id="exam-complete-banner" hidden>
+              <span class="exam-complete-text" id="exam-complete-text">Prova concluída.</span>
+              <button id="btn-target-export-pdf" type="button" class="btn btn-primary-action btn-compact">
+                Compartilhar / Baixar PDF
               </button>
             </div>
           </div>
 
-          <!-- Canvas do Alvo Retificado (Sem overlay sobre vídeo) -->
+          <!-- Canvas do Alvo Retificado -->
           <div class="target-canvas-box">
             <canvas id="calibrated-canvas" width="600" height="800"></canvas>
           </div>
         </section>
       </div>
 
-      <!-- Coluna Direita / Desktop: Estatísticas & Ajustes -->
       <div class="middle-column">
         <!-- ABA 3: ESTATÍSTICAS & APACHE ECHARTS -->
         <section class="card tab-card" id="panel-stats" data-tab="estatisticas">
           <div class="card-header-clean">
-            <span class="label-small">TELEMETRIA BALÍSTICA &amp; APACHE ECHARTS</span>
-            <span class="tag-flat">TEMPO REAL</span>
+            <div class="card-title-group">
+              <h2 class="card-title">Telemetria Balística</h2>
+              <p class="card-subtitle">Análise de agrupamento, rendimento e histórico em sessão</p>
+            </div>
+            <span class="tag-flat">Tempo Real</span>
           </div>
 
           <div class="stats-desktop-grid">
             <div class="stats-left-col">
+              <!-- Hero Card Veredito & Progresso -->
               <div class="stats-hero">
-                <span class="label-small">DISPAROS NA RODADA ATUAL</span>
+                <div class="stats-hero-head">
+                  <div class="stats-hero-title-row">
+                    <span class="stats-hero-title" id="stats-verdict-title">Veredito &amp; Progresso</span>
+                    <span class="exam-status-chip status-neutral" id="stats-verdict-badge">TREINO</span>
+                  </div>
+                  <span class="stats-hero-sub" id="stats-verdict-sub">Referência de desempenho: &gt;= 60% de aproveitamento</span>
+                </div>
                 <div class="big" id="stat-total-shots">0</div>
+                <div class="stats-hero-actions">
+                  <button id="btn-export-pdf-modal" type="button" class="btn btn-primary-action btn-compact">
+                    Exportar / Compartilhar PDF
+                  </button>
+                </div>
               </div>
 
+              <!-- Sub-cards de Desempenho (4 métricas práticas) -->
               <div class="stats-grid-4">
                 <div class="stat-box">
-                  <span class="label-small">SPLIT MÉDIO</span>
+                  <span class="kpi-icon-badge kpi-icon-mint" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+                      <polyline points="22 12 18 12 15 20 9 4 6 12 2 12"></polyline>
+                    </svg>
+                  </span>
+                  <div class="stat-box-val" id="stat-accuracy-pct">0.0%</div>
+                  <span class="label-small">Aproveitamento (%)</span>
+                </div>
+
+                <div class="stat-box">
+                  <span class="kpi-icon-badge kpi-icon-coral" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+                      <circle cx="12" cy="12" r="9"></circle>
+                      <line x1="9" y1="9" x2="15" y2="15"></line>
+                      <line x1="15" y1="9" x2="9" y2="15"></line>
+                    </svg>
+                  </span>
+                  <div class="stat-box-val" id="stat-penalties">0 pts</div>
+                  <span class="label-small">Penalidades (-5)</span>
+                </div>
+
+                <div class="stat-box">
+                  <span class="kpi-icon-badge kpi-icon-green" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+                      <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+                      <polyline points="8 12 11 15 16 9"></polyline>
+                    </svg>
+                  </span>
+                  <div class="stat-box-val" id="stat-avg-pts">0.00</div>
+                  <span class="label-small">Média pts/tiro</span>
+                </div>
+
+                <div class="stat-box">
+                  <span class="kpi-icon-badge kpi-icon-amber" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+                      <circle cx="12" cy="12" r="9"></circle>
+                      <polyline points="12 7 12 12 15 14"></polyline>
+                    </svg>
+                  </span>
                   <div class="stat-box-val" id="stat-split-time">-- s</div>
-                </div>
-                <div class="stat-box">
-                  <span class="label-small">ÚLTIMO IMPACTO</span>
-                  <div class="stat-box-val" id="stat-last-coord">--</div>
-                </div>
-                <div class="stat-box">
-                  <span class="label-small">EXTREME SPREAD</span>
-                  <div class="stat-box-val" id="stat-extreme-spread">-- px</div>
-                </div>
-                <div class="stat-box">
-                  <span class="label-small">MEAN RADIUS</span>
-                  <div class="stat-box-val" id="stat-mean-radius">-- px</div>
+                  <span class="label-small" id="stat-color-compliance">Split Médio</span>
                 </div>
               </div>
 
               <div class="chart-panel">
                 <div class="chart-panel-header">
-                  <span class="label-small">MAPA DO ALVO, ZONAS RECONHECIDAS &amp; MPI</span>
+                  <h3 class="chart-title">Mapa do Alvo</h3>
+                  <span class="chart-subtitle">Zonas reconhecidas e centro médio</span>
                 </div>
                 <div id="chart-target-map" class="echarts-box echarts-target-box"></div>
               </div>
-            </div>
-
-            <div class="stats-right-col">
-              <!-- Gráficos Apache ECharts -->
-              <div class="charts-stack">
-                <div class="charts-duo-row">
-                  <div class="chart-panel">
-                    <div class="chart-panel-header">
-                      <span class="label-small">MEDIDOR HIT FACTOR</span>
-                    </div>
-                    <div id="chart-hf-gauge" class="echarts-box echarts-sm"></div>
-                  </div>
-
-                  <div class="chart-panel">
-                    <div class="chart-panel-header">
-                      <span class="label-small">DISTRIBUIÇÃO POR ZONA</span>
-                    </div>
-                    <div id="chart-zones-bar" class="echarts-box echarts-sm"></div>
-                  </div>
-                </div>
-
-                <div class="charts-compare-row">
-                  <div class="chart-panel">
-                    <div class="chart-panel-header">
-                      <span class="label-small">COMPARATIVO: RODADA ATUAL VS ANTERIOR</span>
-                    </div>
-                    <div id="chart-radar-compare" class="echarts-box echarts-md"></div>
-                  </div>
-
-                  <div class="chart-panel">
-                    <div class="chart-panel-header">
-                      <span class="label-small">EVOLUÇÃO POR RODADA (HIT FACTOR E TEMPO)</span>
-                    </div>
-                    <div id="chart-rounds-evolution" class="echarts-box echarts-md"></div>
-                  </div>
-                </div>
-              </div>
 
               <div class="stats-tables-row">
-                <!-- Histórico de Rodadas -->
+                <!-- Histórico de Rodadas (Estilo TopProducts.tsx) -->
                 <div class="shots-history-box">
                   <div class="shots-history-header">
-                    <span class="label-small">HISTÓRICO DE RODADAS</span>
-                    <button id="btn-reset-rounds" type="button" class="btn btn-secondary-action btn-compact">ZERAR RODADAS</button>
+                    <div>
+                      <h3 class="chart-title">Histórico de Rodadas</h3>
+                      <span class="chart-subtitle">Séries finalizadas na sessão</span>
+                    </div>
+                    <button id="btn-reset-rounds" type="button" class="btn btn-secondary-action btn-compact">Zerar Rodadas</button>
                   </div>
                   <div class="shots-table-scroll">
                     <table class="shots-table">
                       <thead>
                         <tr>
-                          <th>Rod.</th>
-                          <th>Alvo</th>
+                          <th>Etapa/Rod.</th>
+                          <th>Modalidade/Alvo</th>
                           <th>Tiros</th>
-                          <th>Pts</th>
+                          <th>Pts (Líq.)</th>
+                          <th>Aprov. %</th>
                           <th>Tempo</th>
-                          <th>HF</th>
+                          <th>Status</th>
                         </tr>
                       </thead>
                       <tbody id="rounds-history-body">
                         <tr>
-                          <td colspan="6" class="empty-row">Nenhuma rodada encerrada</td>
+                          <td colspan="7" class="empty-row">Nenhuma rodada encerrada</td>
                         </tr>
                       </tbody>
                     </table>
@@ -317,18 +424,21 @@
                 <!-- Histórico de Disparos -->
                 <div class="shots-history-box">
                   <div class="shots-history-header">
-                    <span class="label-small">HISTÓRICO DE DISPAROS</span>
+                    <div>
+                      <h3 class="chart-title">Histórico de Disparos</h3>
+                      <span class="chart-subtitle">Registro cronológico dos impactos</span>
+                    </div>
                   </div>
                   <div class="shots-table-scroll">
                     <table class="shots-table">
                       <thead>
                         <tr>
                           <th>#</th>
+                          <th>Alvo/Cor Esp.</th>
                           <th>Zona</th>
-                          <th>Pts</th>
+                          <th>Pts/Penal.</th>
                           <th>Split</th>
                           <th>Tempo</th>
-                          <th>Coord (X, Y)</th>
                         </tr>
                       </thead>
                       <tbody id="shots-history-body">
@@ -340,10 +450,54 @@
                   </div>
                 </div>
               </div>
+            </div>
 
-              <button id="btn-clear-shots-stats" type="button" class="btn btn-danger-action stats-clear-btn">
-                LIMPAR DISPAROS DA RODADA
-              </button>
+            <div class="stats-right-col">
+              <!-- Gráficos Apache ECharts -->
+              <div class="charts-stack">
+                <div class="charts-duo-row">
+                  <div class="chart-panel">
+                    <div class="chart-panel-header">
+                      <h3 class="chart-title">Aproveitamento (%)</h3>
+                      <span class="chart-subtitle">Nota de corte oficial: 60%</span>
+                    </div>
+                    <div id="chart-hf-gauge" class="echarts-box echarts-sm"></div>
+                  </div>
+
+                  <div class="chart-panel">
+                    <div class="chart-panel-header">
+                      <h3 class="chart-title">Impactos e Penalidades</h3>
+                      <span class="chart-subtitle">Zonas válidas, erros de cor e pós-tempo</span>
+                    </div>
+                    <div id="chart-zones-bar" class="echarts-box echarts-sm"></div>
+                  </div>
+                </div>
+
+                <div class="charts-compare-row">
+                  <div class="chart-panel">
+                    <div class="chart-panel-header">
+                      <h3 class="chart-title">Radar de Desempenho</h3>
+                    </div>
+                    <div id="chart-radar-compare" class="echarts-box echarts-md"></div>
+                  </div>
+
+                  <div class="chart-panel">
+                    <div class="chart-panel-header">
+                      <h3 class="chart-title">Evolução por Etapa / Série</h3>
+                      <span class="chart-subtitle">Aproveitamento (%) vs. corte 60% e tempo</span>
+                    </div>
+                    <div id="chart-rounds-evolution" class="echarts-box echarts-md"></div>
+                  </div>
+                </div>
+
+                <div class="chart-panel">
+                  <div class="chart-panel-header">
+                    <h3 class="chart-title">Ritmo de Disparos (Split por Tiro)</h3>
+                    <span class="chart-subtitle">Tempo de resposta entre impactos na rodada ativa</span>
+                  </div>
+                  <div id="chart-splits-timeline" class="echarts-box echarts-md"></div>
+                </div>
+              </div>
             </div>
           </div>
         </section>
@@ -351,25 +505,28 @@
         <!-- ABA 4: AJUSTES -->
         <section class="ajustes-container tab-card" id="panel-settings" data-tab="ajustes">
           <div class="card ajustes-card">
-            <h2 class="ajustes-title">Ajustes do Sistema</h2>
+            <div class="ajustes-title">
+              <h2 class="card-title">Ajustes do Sistema</h2>
+              <p class="card-subtitle">Configuração da câmera, detecção do laser</p>
+            </div>
 
             <div class="ajustes-col-left">
               <div class="ajustes-group">
-                <label for="fps-select" class="label-small">TAXA DE QUADROS (FPS)</label>
+                <label for="fps-select" class="label-small">Taxa de Quadros (FPS)</label>
                 <select id="fps-select" class="select-clean">
-                  <option value="10">10 FPS (Ultra Eco / Frio)</option>
-                  <option value="15" selected>15 FPS (Padrão Ideal / Universal)</option>
+                  <option value="10">10 FPS (Econômia)</option>
+                  <option value="15" selected>15 FPS (Padrão)</option>
                   <option value="30">30 FPS (Estável)</option>
-                  <option value="60">60 FPS (Alta Velocidade)</option>
+                  <option value="60">60 FPS (Perfomance)</option>
                 </select>
               </div>
 
               <div class="ajustes-group">
-                <label for="resolution-select" class="label-small">RESOLUÇÃO DA CÂMERA</label>
+                <label for="resolution-select" class="label-small">Resolução da Câmera</label>
                 <select id="resolution-select" class="select-clean">
-                  <option value="640x480" selected>640x480 (VGA - Padrão Ideal)</option>
-                  <option value="960x540">960x540 (qHD - Intermediário)</option>
-                  <option value="1280x720">1280x720 (HD - Maior Alcance)</option>
+                  <option value="640x480" selected>640x480 (VGA - Padrão)</option>
+                  <option value="960x540">960x540 (qHD - Estável)</option>
+                  <option value="1280x720">1280x720 (HD - Alta performance)</option>
                 </select>
               </div>
 
@@ -378,43 +535,222 @@
                   <span>Espelhar Câmera Horizontalmente</span>
                   <input type="checkbox" id="chk-flip" class="toggle-input" />
                 </label>
-
-                <label class="toggle-item" for="darkModeToggle">
-                  <span>Modo Escuro (Tema Noturno)</span>
-                  <input type="checkbox" id="darkModeToggle" class="toggle-input" />
-                </label>
               </div>
             </div>
 
             <div class="ajustes-col-right">
               <div class="ajustes-slider-block">
                 <div class="slider-header">
-                  <label for="slider-threshold" class="label-small">SENSIBILIDADE DE BRILHO LASER</label>
-                  <span id="threshold-val" class="slider-badge">215</span>
+                  <label for="slider-threshold" class="label-small">Sensibilidade de Brilho Laser</label>
+                  <span id="threshold-val" class="slider-badge">210</span>
                 </div>
-                <input type="range" id="slider-threshold" min="150" max="255" value="215" class="range-clean" />
+                <input type="range" id="slider-threshold" min="150" max="255" value="210" class="range-clean" />
               </div>
 
               <div class="ajustes-slider-block">
                 <div class="slider-header">
-                  <label for="slider-purity" class="label-small">PUREZA DE COR DO LASER</label>
-                  <span id="purity-val" class="slider-badge">42</span>
+                  <label for="slider-purity" class="label-small">Pureza de Cor do Laser</label>
+                  <span id="purity-val" class="slider-badge">38</span>
                 </div>
-                <input type="range" id="slider-purity" min="10" max="100" value="42" class="range-clean" />
+                <input type="range" id="slider-purity" min="10" max="100" value="38" class="range-clean" />
               </div>
 
               <div class="ajustes-slider-block">
                 <div class="slider-header">
-                  <label for="slider-exposure" class="label-small">SUBEXPOSIÇÃO DA CÂMERA (ANTI-REFLEXO)</label>
-                  <span id="exposure-val" class="slider-badge">65%</span>
+                  <label for="slider-exposure" class="label-small">Subexposição da Câmera (Anti-Reflexo)</label>
+                  <span id="exposure-val" class="slider-badge">0%</span>
                 </div>
-                <input type="range" id="slider-exposure" min="0" max="100" value="65" class="range-clean" />
+                <input type="range" id="slider-exposure" min="0" max="100" value="0" class="range-clean" />
+              </div>
+
+              <div class="ajustes-auto-calibrate">
+                <button id="btn-auto-calibrate-laser" type="button" class="btn btn-primary-action" style="width: 100%;">
+                  AUTO-CALIBRAR AMBIENTE (1s)
+                </button>
+                <div class="auto-calibrate-status" id="auto-calibrate-status"></div>
+              </div>
+
+              <div class="ajustes-adaptive-block" id="adaptive-laser-block">
+                <div class="imu-block-header">
+                  <span class="label-small">Adaptação Contínua &amp; Dark Zone</span>
+                  <button id="btn-reset-laser-adapt-defaults" type="button" class="btn btn-secondary-compact">
+                    Restaurar Padrão
+                  </button>
+                </div>
+
+                <label class="toggle-item toggle-item-nested" for="chk-continuous-adapt">
+                  <span>Adaptação Contínua de Iluminação</span>
+                  <input type="checkbox" id="chk-continuous-adapt" class="toggle-input" checked />
+                </label>
+
+                <div class="ajustes-nested-field">
+                  <label for="select-adapt-speed" class="label-small">Velocidade de Adaptação</label>
+                  <select id="select-adapt-speed" class="select-clean">
+                    <option value="slow">Lenta (Ambiente Estável)</option>
+                    <option value="normal" selected>Normal (Padrão)</option>
+                    <option value="fast">Rápida (Luz Variável)</option>
+                  </select>
+                </div>
+
+                <label class="toggle-item toggle-item-nested" for="chk-dark-zone">
+                  <span>Detecção em Zona Escura (Dark Zone)</span>
+                  <input type="checkbox" id="chk-dark-zone" class="toggle-input" checked />
+                </label>
+
+                <div class="imu-slider-item">
+                  <div class="slider-header">
+                    <label for="slider-dark-zone-sens" class="label-small">Sensibilidade Dark Zone</label>
+                    <span id="dark-zone-sens-val" class="slider-badge">50%</span>
+                  </div>
+                  <input type="range" id="slider-dark-zone-sens" min="0" max="100" step="5" value="50" class="range-clean" />
+                </div>
+
+                <p class="dark-zone-help">
+                  A <strong>Dark Zone</strong> captura disparos sobre áreas pretas (onde o vermelho sobe pouco), combinando piso dinâmico de ruído escuro, rejeição proporcional contra luz branca/quente e coerência mínima para eliminar ruído isolado.
+                </p>
+
+                <button id="btn-open-serial-plotter" type="button" class="btn btn-secondary-action" style="width: 100%;">
+                  Serial Plotter (Diagnóstico em Tempo Real)
+                </button>
+              </div>
+
+              <div class="ajustes-imu-block" id="imu-sensitivity-block">
+                <div class="imu-block-header">
+                  <span class="label-small">Sensibilidade IMU (Anti-Tremor)</span>
+                  <button id="btn-reset-imu-defaults" type="button" class="btn btn-secondary-compact">
+                    Restaurar Padrão
+                  </button>
+                </div>
+
+                <div class="imu-slider-item">
+                  <div class="slider-header">
+                    <label for="slider-imu-accel" class="label-small">Acelerômetro (Vibração)</label>
+                    <span id="imu-accel-val" class="slider-badge">0.7 m/s²</span>
+                  </div>
+                  <input type="range" id="slider-imu-accel" min="0.2" max="3.0" step="0.1" value="0.7" class="range-clean" />
+                </div>
               </div>
             </div>
           </div>
         </section>
       </div>
     </main>
+
+    <!-- Modal Enxuto de Identificação Opcional para Relatório PDF -->
+    <div class="pdf-modal-backdrop" id="pdf-export-modal" role="dialog" aria-modal="true" aria-labelledby="pdf-modal-title" hidden>
+      <div class="pdf-modal-card">
+        <div class="pdf-modal-header">
+          <div>
+            <h3 class="card-title" id="pdf-modal-title">Relatório de Desempenho em PDF</h3>
+            <p class="card-subtitle">Dados opcionais para identificação no documento A4 (100% offline)</p>
+          </div>
+          <button id="btn-pdf-close" type="button" class="btn btn-secondary-action btn-compact">Fechar</button>
+        </div>
+
+        <div class="pdf-modal-form">
+          <div class="ajustes-group">
+            <label for="pdf-shooter-name" class="label-small">Atirador / Candidato (Opcional)</label>
+            <input type="text" id="pdf-shooter-name" class="input-clean" maxlength="80" placeholder="Ex.: João da Silva" />
+          </div>
+          <div class="ajustes-group">
+            <label for="pdf-shooter-doc" class="label-small">CPF / Documento (Opcional)</label>
+            <input type="text" id="pdf-shooter-doc" class="input-clean" maxlength="40" placeholder="Ex.: 000.000.000-00" />
+          </div>
+          <div class="ajustes-group">
+            <label for="pdf-weapon-info" class="label-small">Arma / Calibre / Acionamento (Opcional)</label>
+            <input type="text" id="pdf-weapon-info" class="input-clean" maxlength="90" placeholder="Ex.: Pistola 9mm · Dupla Ação" />
+          </div>
+          <div class="ajustes-group">
+            <label for="pdf-instructor-name" class="label-small">Instrutor Avaliador (Opcional)</label>
+            <input type="text" id="pdf-instructor-name" class="input-clean" maxlength="80" placeholder="Ex.: IAT Credenciado" />
+          </div>
+          <div class="ajustes-group pdf-form-full">
+            <label for="pdf-notes" class="label-small">Observações (Opcional)</label>
+            <input type="text" id="pdf-notes" class="input-clean" maxlength="220" placeholder="Notas práticas da série ou ocorrência" />
+          </div>
+        </div>
+
+        <div class="pdf-modal-status" id="pdf-export-status"></div>
+
+        <div class="pdf-modal-actions">
+          <button id="btn-pdf-download" type="button" class="btn btn-secondary-action">Baixar PDF</button>
+          <button id="btn-pdf-share" type="button" class="btn btn-primary-action">Compartilhar PDF</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal Separado do Serial Plotter (Diagnóstico em Tempo Real sem interromper START) -->
+    <div class="pdf-modal-backdrop" id="serial-plotter-modal" role="dialog" aria-modal="true" aria-labelledby="plotter-modal-title" hidden>
+      <div class="plotter-modal-card">
+        <div class="pdf-modal-header">
+          <div>
+            <h3 class="card-title" id="plotter-modal-title">Serial Plotter · Diagnóstico de Laser</h3>
+            <p class="card-subtitle" id="plotter-status-subtitle">Monitoramento ao vivo (não interrompe rodada START ativa)</p>
+          </div>
+          <button id="btn-plotter-close" type="button" class="btn btn-secondary-action btn-compact">Fechar</button>
+        </div>
+
+        <div class="plotter-series-bar" role="group" aria-label="Séries do Gráfico">
+          <label class="plotter-series-chk series-r" for="chk-plotter-r">
+            <input type="checkbox" id="chk-plotter-r" checked />
+            <span class="plotter-swatch swatch-r"></span>
+            <span>R</span>
+          </label>
+          <label class="plotter-series-chk series-deltar" for="chk-plotter-deltar">
+            <input type="checkbox" id="chk-plotter-deltar" checked />
+            <span class="plotter-swatch swatch-deltar"></span>
+            <span>deltaR</span>
+          </label>
+          <label class="plotter-series-chk series-limiar" for="chk-plotter-limiar">
+            <input type="checkbox" id="chk-plotter-limiar" />
+            <span class="plotter-swatch swatch-limiar"></span>
+            <span>Limiar</span>
+          </label>
+          <label class="plotter-series-chk series-pureza" for="chk-plotter-pureza">
+            <input type="checkbox" id="chk-plotter-pureza" />
+            <span class="plotter-swatch swatch-pureza"></span>
+            <span>Pureza</span>
+          </label>
+          <label class="plotter-series-chk series-deltag" for="chk-plotter-deltag">
+            <input type="checkbox" id="chk-plotter-deltag" />
+            <span class="plotter-swatch swatch-deltag"></span>
+            <span>deltaG</span>
+          </label>
+        </div>
+
+        <div class="plotter-canvas-wrap">
+          <canvas id="serial-plotter-canvas" width="720" height="260"></canvas>
+        </div>
+
+        <div class="plotter-last-event" id="plotter-last-event">
+          <div class="plotter-event-badges">
+            <span class="label-small">Último Evento</span>
+            <span id="plotter-event-badge" class="plotter-badge">AGUARDANDO</span>
+            <span id="plotter-baseline-badge" class="plotter-badge">TRACKING</span>
+          </div>
+          <div id="plotter-metrics-summary" class="plotter-metrics-summary">
+            R: -- | deltaR: -- | deltaG: -- | Pureza: -- | Limiar: --
+          </div>
+        </div>
+
+        <div class="plotter-controls-bar">
+          <label class="toggle-item toggle-item-nested plotter-monitor-toggle" for="chk-plotter-monitor">
+            <span>Monitorar sem START</span>
+            <input type="checkbox" id="chk-plotter-monitor" class="toggle-input" />
+          </label>
+          <div class="plotter-actions-group">
+            <button id="btn-plotter-freeze" type="button" class="btn btn-secondary-action btn-compact">Congelar</button>
+            <button id="btn-plotter-clear" type="button" class="btn btn-secondary-action btn-compact">Limpar</button>
+            <button id="btn-plotter-export-csv" type="button" class="btn btn-secondary-action btn-compact">Exportar CSV</button>
+            <button id="btn-plotter-export-json" type="button" class="btn btn-primary-action btn-compact">Exportar JSON</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <button id="btn-master-start" type="button" class="master-start-btn state-start" aria-label="Iniciar ou parar rodada">
+      START
+    </button>
 
     <!-- Navegação Inferior Fixa (Mobile <= 1079px) -->
     <nav class="bottom-nav" aria-label="Navegação Mobile">
@@ -464,11 +800,14 @@
     </nav>
   </div>
 
-  <!-- Dicionários ArUco + Apache ECharts + Motor de Rodadas & Alvo (100% Offline) -->
+  <!-- Dicionários ArUco + Apache ECharts + jsPDF + Motor de Rodadas & Alvo (100% Offline) -->
   <script src="lib/aruco_dictionaries.js"></script>
   <script src="lib/aruco_universal.js"></script>
   <script src="lib/echarts.min.js"></script>
+  <script src="lib/jspdf.umd.min.js"></script>
   <script src="ballistics_echarts.js"></script>
+  <script src="exam_pdf_report.js"></script>
+  <script src="laser_plotter.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
