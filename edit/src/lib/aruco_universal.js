@@ -73,7 +73,7 @@
         this.height = h;
         this.grayBuffer = new Uint8Array(w * h);
         this.thresBuffer = new Uint8Array(w * h);
-        this.integralBuffer = new Float64Array((w + 1) * (h + 1));
+        this.integralBuffer = new Uint32Array((w + 1) * (h + 1));
         this.visitedBuffer = new Uint8Array(w * h);
       }
     }

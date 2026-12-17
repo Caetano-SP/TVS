@@ -51,6 +51,8 @@
 
   --card-shadow: none;
   --nav-height: 62px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
   --radius-header: 16px;
   --radius-card: 14px;
   --radius-panel: 12px;
@@ -125,6 +127,8 @@ body {
   background-color: var(--bg-body);
   color: var(--text-main);
   min-height: 100vh;
+  min-height: 100dvh;
+  overflow-x: clip;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -141,9 +145,10 @@ body {
 
 .app-shell {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  padding-bottom: calc(var(--nav-height) + 12px);
+  padding-bottom: calc(var(--nav-height) + 12px + env(safe-area-inset-bottom));
 }
 
 /* ==================== CABEÇALHO HORIZONTAL NICKELFOX ==================== */
@@ -155,6 +160,9 @@ body {
   gap: 10px 16px;
   min-height: 64px;
   padding: 10px 16px;
+  padding-top: max(10px, env(safe-area-inset-top));
+  padding-right: max(16px, env(safe-area-inset-right));
+  padding-left: max(16px, env(safe-area-inset-left));
   background-color: var(--bg-card);
   border-bottom: 1px solid var(--border-subtle);
   border-radius: 0 0 var(--radius-header) var(--radius-header);
@@ -175,6 +183,7 @@ body {
 }
 
 .nav-desktop-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -424,7 +433,7 @@ body {
 }
 
 .big {
-  font-size: 36px;
+  font-size: clamp(26px, 7vw, 36px);
   font-weight: 700;
   line-height: 1.1;
   color: var(--accent-cta);
@@ -549,7 +558,7 @@ body {
 }
 
 .camera-telemetry-strip {
-  order: 1;
+  order: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -578,7 +587,7 @@ body {
 }
 
 .canvas-wrapper {
-  order: 2;
+  order: 1;
   position: relative;
   width: 100%;
   aspect-ratio: 4 / 3;
@@ -622,7 +631,9 @@ body {
 }
 
 .guide-corner.detected {
-  border-color: #A9DFD8;
+  border-color: var(--accent-green);
+  width: 28px;
+  height: 28px;
 }
 
 .guide-corner.top-left {
@@ -724,15 +735,13 @@ body {
 .camera-action-row {
   order: 4;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 8px;
   margin-top: 4px;
 }
 
-@media (max-width: 420px) {
-  .camera-action-row {
-    grid-template-columns: 1fr;
-  }
+.camera-action-row #btn-start-aruco-calibration {
+  grid-column: 1 / -1;
 }
 
 .camera-zoom-bar {
@@ -1100,7 +1109,7 @@ body {
 }
 
 .round-kpi-val {
-  font-size: 22px;
+  font-size: clamp(16px, 4.4vw, 22px);
   font-weight: 700;
   line-height: 1.15;
   font-family: var(--font-mono);
@@ -1145,7 +1154,9 @@ body {
 
 .target-canvas-box {
   order: 3;
+  position: relative;
   width: 100%;
+  min-height: 260px;
   background-color: var(--bg-well);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-card);
@@ -1710,7 +1721,10 @@ body {
   left: 0;
   right: 0;
   bottom: 0;
-  height: var(--nav-height);
+  height: calc(var(--nav-height) + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
   background-color: var(--bg-card);
   border-top: 1px solid var(--border-subtle);
   border-radius: var(--radius-header) var(--radius-header) 0 0;
@@ -1721,6 +1735,7 @@ body {
 }
 
 .nav-item {
+  position: relative;
   border: none;
   background: transparent;
   color: var(--text-muted);
@@ -1747,20 +1762,27 @@ body {
 @media (max-width: 480px) {
   .site-header {
     padding: 8px 12px;
+    padding-top: max(8px, env(safe-area-inset-top));
+    padding-right: max(12px, env(safe-area-inset-right));
+    padding-left: max(12px, env(safe-area-inset-left));
     gap: 8px;
   }
 
   .header-telemetry {
     gap: 6px;
+    flex-wrap: nowrap;
   }
 
   .fps-badge {
     padding: 4px 7px;
+    font-size: 10px;
   }
 
   .header-status {
-    max-width: 136px;
+    max-width: none;
+    gap: 6px;
     padding: 4px 8px;
+    font-size: 10px;
   }
 
   .main-layout {
@@ -1776,12 +1798,392 @@ body {
   .ajustes-title {
     padding: 12px 14px;
   }
+
+  .rounds-history-table th:nth-child(2),
+  .rounds-history-table td:nth-child(2):not(.empty-row),
+  .rounds-history-table th:nth-child(4),
+  .rounds-history-table td:nth-child(4):not(.empty-row),
+  .rounds-history-table th:nth-child(6),
+  .rounds-history-table td:nth-child(6):not(.empty-row),
+  .shots-history-table th:nth-child(2),
+  .shots-history-table td:nth-child(2):not(.empty-row),
+  .shots-history-table th:nth-child(6),
+  .shots-history-table td:nth-child(6):not(.empty-row) {
+    display: none;
+  }
+}
+
+/* M0: Telas Estreitas (<= 360px, Androids compactos) */
+@media (max-width: 360px) {
+  .site-header {
+    padding: 8px 10px;
+    padding-top: max(8px, env(safe-area-inset-top));
+    padding-right: max(10px, env(safe-area-inset-right));
+    padding-left: max(10px, env(safe-area-inset-left));
+    gap: 6px;
+  }
+
+  .header-status {
+    max-width: none;
+    gap: 5px;
+    padding: 4px 7px;
+  }
+
+  .main-layout {
+    padding: 10px;
+    gap: 10px;
+  }
+
+  .card {
+    padding: 12px;
+  }
+
+  .card-header-clean,
+  .ajustes-title {
+    padding: 10px 12px;
+  }
+
+  .camera-zoom-bar {
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .zoom-presets {
+    gap: 6px;
+  }
+
+  .zoom-preset-btn {
+    padding: 6px 2px;
+    font-size: 11px;
+  }
+
+  .zoom-readout {
+    min-width: 36px;
+    font-size: 11px;
+  }
+
+  .round-kpi-grid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+
+  .round-kpi-box {
+    padding: 8px;
+    gap: 2px;
+  }
+
+  .round-kpi-box:nth-child(4),
+  .round-kpi-box .kpi-icon-badge,
+  .round-kpi-box .kpi-sub {
+    display: none;
+  }
+
+  .round-kpi-box .label-small {
+    font-size: 10px;
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .stats-grid-4 {
+    gap: 8px;
+  }
+
+  .stat-box {
+    padding: 10px;
+  }
 }
 
 /* M2: Tablet / Mobile Largo (>= 720px) */
 @media (min-width: 720px) {
   .charts-duo-row {
     grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* T1: Tablet (840px - 1079px): Visor + Painel Lateral 300px, navegação embaixo */
+@media (min-width: 840px) and (max-width: 1079px) {
+  #panel-camera.active-tab .permission-gate {
+    max-width: 520px;
+    width: 100%;
+    margin: 20px auto;
+  }
+
+  #panel-camera.active-tab .camera-live-area {
+    flex-direction: row;
+    align-items: stretch;
+    gap: 14px;
+  }
+
+  #panel-camera.active-tab .camera-controls-col {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex: 0 0 300px;
+    width: 300px;
+    min-width: 0;
+  }
+
+  #panel-camera.active-tab .camera-telemetry-strip,
+  #panel-camera.active-tab .camera-zoom-bar,
+  #panel-camera.active-tab .camera-action-row,
+  #panel-camera.active-tab .canvas-wrapper {
+    order: initial;
+  }
+
+  #panel-camera.active-tab .camera-action-row {
+    grid-template-columns: 1fr;
+    margin-top: 0;
+  }
+
+  #panel-camera.active-tab .canvas-wrapper {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-height: calc(100vh - var(--nav-height) - 140px);
+    max-height: calc(100dvh - var(--nav-height) - 140px);
+    margin: 0 auto;
+  }
+
+  #panel-target.active-tab {
+    display: grid;
+    grid-template-columns: 300px 1fr;
+    gap: 14px;
+    align-items: stretch;
+  }
+
+  #panel-target.active-tab .target-controls-col {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  #panel-target.active-tab .round-header-strip,
+  #panel-target.active-tab .four-colors-banner,
+  #panel-target.active-tab .round-kpi-grid,
+  #panel-target.active-tab .target-canvas-box {
+    order: initial;
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+
+  #panel-target.active-tab .round-kpi-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+
+  #panel-target.active-tab .target-canvas-box {
+    height: 100%;
+    max-height: calc(100vh - var(--nav-height) - 124px);
+    max-height: calc(100dvh - var(--nav-height) - 124px);
+    align-items: center;
+    justify-content: center;
+    padding: 8px;
+  }
+
+  #panel-target.active-tab .target-canvas-box canvas {
+    width: 100%;
+    max-width: calc((100vh - var(--nav-height) - 140px) * 3 / 4);
+    max-width: calc((100dvh - var(--nav-height) - 140px) * 3 / 4);
+    height: auto;
+    max-height: calc(100vh - var(--nav-height) - 140px);
+    max-height: calc(100dvh - var(--nav-height) - 140px);
+    aspect-ratio: 3 / 4;
+  }
+
+  #panel-stats.active-tab .stats-grid-4 {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+/* L1: Paisagem Curta (Celular deitado no tripé) */
+@media (orientation: landscape) and (max-height: 540px) {
+  :root {
+    --nav-height: 48px;
+  }
+
+  .app-shell {
+    padding-bottom: calc(var(--nav-height) + 8px + env(safe-area-inset-bottom));
+  }
+
+  .site-header {
+    min-height: 44px;
+    padding: 4px 12px;
+    padding-top: max(4px, env(safe-area-inset-top));
+    padding-right: max(12px, env(safe-area-inset-right));
+    padding-left: max(12px, env(safe-area-inset-left));
+    gap: 6px 10px;
+  }
+
+  .nav-item {
+    flex-direction: row;
+    gap: 6px;
+  }
+
+  .main-layout {
+    padding: 8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
+    gap: 8px;
+  }
+
+  .card {
+    padding: 10px 12px;
+  }
+
+  #panel-camera.active-tab .permission-gate {
+    padding: 12px 16px;
+    gap: 8px;
+  }
+
+  #panel-camera.active-tab .permission-icon {
+    width: 40px;
+    height: 40px;
+  }
+
+  #panel-camera.active-tab .permission-gate h3 {
+    font-size: 16px;
+  }
+
+  #panel-camera.active-tab .camera-live-area {
+    display: grid;
+    grid-template-columns: 1fr minmax(240px, 320px);
+    gap: 10px;
+    align-items: start;
+  }
+
+  #panel-camera.active-tab .canvas-wrapper {
+    grid-column: 1;
+    grid-row: 1;
+    order: initial;
+    width: 100%;
+    max-width: calc((100vh - 120px) * 4 / 3);
+    max-width: calc((100dvh - 120px) * 4 / 3);
+    max-height: calc(100vh - 120px);
+    max-height: calc(100dvh - 120px);
+    margin: 0 auto;
+  }
+
+  #panel-camera.active-tab .camera-controls-col {
+    grid-column: 2;
+    grid-row: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: auto;
+    flex: initial;
+    min-width: 0;
+    max-height: calc(100vh - 120px);
+    max-height: calc(100dvh - 120px);
+    overflow-y: auto;
+  }
+
+  #panel-camera.active-tab .camera-telemetry-strip,
+  #panel-camera.active-tab .camera-zoom-bar,
+  #panel-camera.active-tab .camera-action-row {
+    order: initial;
+  }
+
+  #panel-camera.active-tab .camera-telemetry-strip {
+    padding: 6px 10px;
+    font-size: 11px;
+  }
+
+  #panel-camera.active-tab .camera-zoom-bar {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  #panel-camera.active-tab .camera-action-row {
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-top: 0;
+  }
+
+  #panel-camera.active-tab .camera-action-row .btn {
+    padding: 8px 10px;
+    font-size: 11px;
+  }
+
+  #panel-target.active-tab {
+    display: grid;
+    grid-template-columns: 1fr minmax(250px, 340px);
+    gap: 10px;
+    align-items: start;
+  }
+
+  #panel-target.active-tab .target-canvas-box {
+    grid-column: 1;
+    grid-row: 1;
+    order: initial;
+    height: calc(100vh - 120px);
+    height: calc(100dvh - 120px);
+    max-height: calc(100vh - 120px);
+    max-height: calc(100dvh - 120px);
+    align-items: center;
+    justify-content: center;
+    padding: 6px;
+  }
+
+  #panel-target.active-tab .target-canvas-box canvas {
+    width: auto;
+    height: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    aspect-ratio: 3 / 4;
+  }
+
+  #panel-target.active-tab .target-controls-col {
+    grid-column: 2;
+    grid-row: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    max-height: calc(100vh - 120px);
+    max-height: calc(100dvh - 120px);
+    overflow-y: auto;
+  }
+
+  #panel-target.active-tab .round-header-strip,
+  #panel-target.active-tab .four-colors-banner,
+  #panel-target.active-tab .round-kpi-grid {
+    order: initial;
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+
+  #panel-target.active-tab .round-kpi-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px;
+  }
+
+  #panel-target.active-tab .round-kpi-box {
+    padding: 8px 10px;
+    gap: 2px;
+  }
+
+  #panel-target.active-tab .round-kpi-box .kpi-icon-badge {
+    display: none;
+  }
+
+  #panel-stats.active-tab .stats-grid-4 {
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  #panel-settings.active-tab .ajustes-card {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px 14px;
+    align-items: start;
+  }
+
+  #panel-settings.active-tab .ajustes-title {
+    grid-column: 1 / -1;
+    margin-bottom: 0;
+  }
+
+  #panel-settings.active-tab .ajustes-col-left {
+    margin-bottom: 0;
   }
 }
 
@@ -1848,6 +2250,7 @@ body {
   }
 
   #panel-camera.active-tab .camera-live-area {
+    display: flex;
     flex-direction: row;
     align-items: stretch;
     gap: 16px;
@@ -1883,7 +2286,9 @@ body {
     min-width: 0;
     width: 100%;
     max-width: calc((100vh - var(--desktop-camera-offset)) * 4 / 3);
+    max-width: calc((100dvh - var(--desktop-camera-offset)) * 4 / 3);
     max-height: calc(100vh - var(--desktop-camera-offset));
+    max-height: calc(100dvh - var(--desktop-camera-offset));
     aspect-ratio: 4 / 3;
     margin: 0 auto;
   }
@@ -1923,6 +2328,7 @@ body {
   #panel-target.active-tab .target-canvas-box {
     height: 100%;
     max-height: calc(100vh - var(--desktop-visor-offset));
+    max-height: calc(100dvh - var(--desktop-visor-offset));
     align-items: center;
     justify-content: center;
     padding: 8px;
@@ -1931,8 +2337,10 @@ body {
   #panel-target.active-tab .target-canvas-box canvas {
     width: 100%;
     max-width: calc((100vh - var(--desktop-visor-offset) - 18px) * 3 / 4);
+    max-width: calc((100dvh - var(--desktop-visor-offset) - 18px) * 3 / 4);
     height: auto;
     max-height: calc(100vh - var(--desktop-visor-offset) - 18px);
+    max-height: calc(100dvh - var(--desktop-visor-offset) - 18px);
     aspect-ratio: 3 / 4;
   }
 
@@ -2134,8 +2542,8 @@ body {
 /* ==================== BOTÃO FLUTUANTE START (PADRÃO MASTER_IPSC) ==================== */
 .master-start-btn {
   position: fixed;
-  right: 16px;
-  bottom: 84px;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: calc(var(--nav-height) + 22px + env(safe-area-inset-bottom));
   z-index: 60;
   width: 68px;
   height: 68px;
@@ -2234,7 +2642,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
 }
 
 .pdf-modal-backdrop[hidden] {
@@ -2245,6 +2653,7 @@ body {
   width: 100%;
   max-width: 520px;
   max-height: 90vh;
+  max-height: 90dvh;
   overflow-y: auto;
   background-color: var(--bg-card);
   border: 1px solid var(--border-color);
@@ -2310,6 +2719,7 @@ body {
   width: 100%;
   max-width: 780px;
   max-height: 92vh;
+  max-height: 92dvh;
   overflow-y: auto;
   background-color: var(--bg-card);
   border: 1px solid var(--border-color);
@@ -2361,7 +2771,8 @@ body {
 
 .plotter-canvas-wrap {
   width: 100%;
-  height: 260px;
+  height: clamp(160px, 32vh, 260px);
+  height: clamp(160px, 32dvh, 260px);
   background-color: var(--bg-well);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-panel);
@@ -2435,4 +2846,589 @@ body {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+/* ==================== FASE 1 PLANO 23: MODAIS MOBILE & TOQUE CONFORTAVEL ==================== */
+@media (max-width: 560px) {
+  .pdf-modal-backdrop {
+    padding: 0;
+    align-items: stretch;
+  }
+
+  .pdf-modal-card {
+    max-width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    max-height: 100vh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border: none;
+    overflow: hidden;
+    padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  }
+
+  .pdf-modal-card .pdf-modal-header,
+  .pdf-modal-card .pdf-modal-status,
+  .pdf-modal-card .pdf-modal-actions {
+    flex-shrink: 0;
+  }
+
+  .pdf-modal-card .pdf-modal-form {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .pdf-modal-card .pdf-modal-actions {
+    padding-top: 8px;
+    border-top: 1px solid var(--table-divider);
+  }
+
+  .plotter-modal-card {
+    max-width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    max-height: 100vh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border: none;
+    padding: 0 max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left));
+  }
+
+  .plotter-modal-card .pdf-modal-header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background-color: var(--bg-card);
+    padding-top: max(14px, env(safe-area-inset-top));
+  }
+
+  .plotter-modal-card .plotter-controls-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    background-color: var(--bg-card);
+    margin-top: auto;
+    padding-top: 10px;
+    padding-bottom: max(14px, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--table-divider);
+  }
+}
+
+@media (pointer: coarse) {
+  .theme-quick-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .btn-compact,
+  .zoom-preset-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .inline-check-label,
+  .select-clean,
+  .select-compact,
+  .toggle-item,
+  .plotter-series-chk {
+    min-height: 44px;
+  }
+
+  .inline-check-label input,
+  .toggle-input {
+    width: 20px;
+    height: 20px;
+  }
+}
+
+/* ==================== FASE 2 PLANO 23: ESTADOS, INDICADORES E TELAS VAZIAS ==================== */
+@media (max-width: 1079px) {
+  .site-header::before {
+    content: "Câmera";
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-strong);
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  body.tab-camera .site-header::before {
+    content: "Câmera";
+  }
+
+  body.tab-alvo .site-header::before {
+    content: "Alvo";
+  }
+
+  body.tab-estatisticas .site-header::before {
+    content: "Estatísticas";
+  }
+
+  body.tab-ajustes .site-header::before {
+    content: "Ajustes";
+  }
+}
+
+/* Indicadores discretos nas abas (quadrado 6px verde e contador de tiros) */
+.tab-lock-dot {
+  display: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  background-color: var(--accent-green);
+  flex-shrink: 0;
+}
+
+body.is-target-locked .nav-desktop-btn[data-target="camera"] .tab-lock-dot {
+  display: inline-block;
+}
+
+body.is-target-locked .nav-desktop-btn[data-target="camera"].active .tab-lock-dot {
+  background-color: #15803D;
+  border: 1px solid var(--accent-cta-text);
+}
+
+body.is-target-locked .nav-item[data-target="camera"] .tab-lock-dot {
+  display: block;
+  position: absolute;
+  top: 8px;
+  right: calc(50% - 18px);
+}
+
+.tab-shot-badge {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--radius-badge);
+  background-color: var(--accent-mint-soft);
+  border: 1px solid var(--accent-mint-border);
+  color: var(--accent-cta);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+body.has-shots .nav-desktop-btn[data-target="estatisticas"] .tab-shot-badge,
+body.has-shots .nav-item[data-target="estatisticas"] .tab-shot-badge {
+  display: inline-flex;
+}
+
+body.has-shots .nav-desktop-btn[data-target="estatisticas"].active .tab-shot-badge {
+  background-color: var(--bg-body);
+  border-color: transparent;
+  color: var(--text-strong);
+}
+
+body.has-shots .nav-item[data-target="estatisticas"] .tab-shot-badge {
+  position: absolute;
+  top: 5px;
+  right: calc(50% - 22px);
+}
+
+@media (orientation: landscape) and (max-height: 540px) {
+  body.is-target-locked .nav-item[data-target="camera"] .tab-lock-dot,
+  body.has-shots .nav-item[data-target="estatisticas"] .tab-shot-badge {
+    position: static;
+  }
+}
+
+/* Telas vazias (Alvo sem trava e Estatísticas sem disparos) */
+.empty-state-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
+  padding: 28px 20px;
+  background-color: var(--bg-well);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+}
+
+.empty-state-icon {
+  width: 60px;
+  height: 60px;
+  border-radius: var(--radius-nav);
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-surface);
+  color: var(--accent-cta);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.empty-state-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.empty-state-sub {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
+  max-width: 340px;
+  line-height: 1.45;
+}
+
+body:not(.is-target-locked) .target-empty-state {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border: none;
+  border-radius: 0;
+}
+
+body.is-target-locked .target-empty-state {
+  display: none;
+}
+
+body:not(.has-shots) #panel-stats .stats-desktop-grid {
+  display: none;
+}
+
+body.has-shots #panel-stats .stats-empty-state {
+  display: none;
+}
+
+/* START só aparece quando faz sentido, e nunca some durante a rodada */
+body:not(.is-camera-on):not(.is-round-active) .master-start-btn,
+body.tab-ajustes:not(.is-round-active) .master-start-btn {
+  display: none;
+}
+
+/* ==================== FASE 4 PLANO 23: ESTATÍSTICAS E AJUSTES ==================== */
+.stats-subtabs {
+  display: none;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 4px;
+  background-color: var(--bg-well);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-nav);
+}
+
+.stats-subtab-btn {
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+  text-align: center;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.stats-subtab-btn.active {
+  background-color: var(--accent-cta);
+  color: var(--accent-cta-text);
+}
+
+@media (max-width: 1079px) {
+  .stats-subtabs {
+    display: grid;
+  }
+
+  #stats-desktop-grid[data-stats-section="mapa"] [data-stats-panel="graficos"],
+  #stats-desktop-grid[data-stats-section="mapa"] [data-stats-panel="historico"],
+  #stats-desktop-grid[data-stats-section="graficos"] [data-stats-panel="mapa"],
+  #stats-desktop-grid[data-stats-section="graficos"] [data-stats-panel="historico"],
+  #stats-desktop-grid[data-stats-section="historico"] [data-stats-panel="mapa"],
+  #stats-desktop-grid[data-stats-section="historico"] [data-stats-panel="graficos"] {
+    display: none;
+  }
+}
+
+.ajustes-help-text {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.ajustes-advanced-details {
+  background-color: var(--bg-well);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  overflow: hidden;
+}
+
+.ajustes-advanced-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-strong);
+  cursor: pointer;
+  user-select: none;
+}
+
+.ajustes-advanced-summary::-webkit-details-marker {
+  display: none;
+}
+
+.ajustes-advanced-summary > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ajustes-advanced-summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid var(--text-muted);
+  border-bottom: 2px solid var(--text-muted);
+  transform: rotate(45deg);
+  transition: transform 0.15s ease;
+  flex-shrink: 0;
+  margin-right: 2px;
+}
+
+.ajustes-advanced-details[open] > .ajustes-advanced-summary::after {
+  transform: rotate(-135deg);
+}
+
+.ajustes-advanced-details[open] > .ajustes-advanced-summary {
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.ajustes-advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+}
+
+@media (pointer: coarse) {
+  .stats-subtab-btn,
+  .ajustes-advanced-summary,
+  .target-options-summary {
+    min-height: 44px;
+  }
+}
+
+/* ==================== FASE 3 PLANO 23: CÂMERA, ALVO E GUARDA START ==================== */
+.permission-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 10px;
+  list-style: none;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
+  max-width: 420px;
+}
+
+.permission-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.permission-steps li + li::before {
+  content: "/";
+  color: var(--border-strong);
+}
+
+.btn.btn-hint-highlight {
+  border: 2px solid var(--accent-amber);
+  color: var(--accent-amber);
+  background-color: var(--accent-amber-soft);
+}
+
+.target-lock-notice,
+.target-guard-notice {
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.target-lock-notice {
+  background-color: var(--accent-green-soft);
+  border: 1px solid var(--accent-green-border);
+  color: var(--accent-green);
+  margin-bottom: 8px;
+}
+
+.target-guard-notice {
+  background-color: var(--accent-amber-soft);
+  border: 1px solid var(--accent-amber-border);
+  color: var(--accent-amber);
+  margin-bottom: 10px;
+}
+
+.target-lock-notice[hidden],
+.target-guard-notice[hidden] {
+  display: none;
+}
+
+.exam-controls-row:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
+.target-options-details {
+  width: 100%;
+}
+
+.target-options-summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-surface);
+  color: var(--text-strong);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+}
+
+.target-options-summary::-webkit-details-marker {
+  display: none;
+}
+
+.target-options-summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 2px solid var(--text-muted);
+  border-bottom: 2px solid var(--text-muted);
+  transform: rotate(45deg);
+  transition: transform 0.15s ease;
+  margin-right: 2px;
+}
+
+.target-options-details[open] > .target-options-summary {
+  margin-bottom: 8px;
+}
+
+.target-options-details[open] > .target-options-summary::after {
+  transform: rotate(-135deg);
+}
+
+@media (min-width: 840px) {
+  .target-options-summary {
+    display: none;
+  }
+}
+
+@media (max-width: 839px) {
+  .camera-telemetry-strip {
+    padding: 6px 10px;
+    font-size: 11px;
+  }
+
+  .camera-zoom-bar {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+  }
+
+  .zoom-presets {
+    flex: 0 0 auto;
+    gap: 4px;
+  }
+
+  .zoom-preset-btn {
+    padding: 6px 8px;
+    font-size: 11px;
+  }
+
+  .zoom-slider-wrap {
+    flex: 1 1 70px;
+    min-width: 0;
+    gap: 6px;
+  }
+
+  .camera-action-row #btn-manual-calibrate,
+  .camera-action-row #btn-recalibrate,
+  .camera-action-row #btn-stop-camera {
+    padding: 8px 6px;
+    font-size: 11px;
+    text-align: center;
+  }
+
+  .round-header-strip {
+    padding: 8px 10px;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+
+  .round-kpi-grid {
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+
+  .round-kpi-box {
+    padding: 6px 8px;
+    gap: 2px;
+    min-height: 52px;
+    justify-content: center;
+  }
+
+  .round-kpi-box .kpi-icon-badge,
+  .round-kpi-box .kpi-sub {
+    display: none;
+  }
+
+  .round-kpi-box .round-kpi-val {
+    font-size: clamp(14px, 3.8vw, 18px);
+  }
+
+  .round-kpi-box .label-small {
+    font-size: 10px;
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+@media (min-width: 361px) and (max-width: 839px) {
+  .round-kpi-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+@media (max-width: 839px) and (min-height: 541px) {
+  #panel-target.active-tab .target-canvas-box canvas {
+    width: auto;
+    max-width: 100%;
+    max-height: calc(100vh - 280px);
+    max-height: calc(100dvh - 280px);
+  }
+}
+
+body:not(.is-target-locked) .master-start-btn.state-start {
+  background-color: var(--bg-surface);
+  color: var(--text-muted);
+  border: 2px dashed var(--border-strong);
 }

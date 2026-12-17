@@ -1149,3 +1149,419 @@ Este arquivo registra todas as modificações, criações de módulos e decisõe
   - `node --check edit/src/app.js && node --check edit/src/ballistics_echarts.js`
   - `./.venv/bin/pytest test/test_frontend_diagnostics.py -k "test_plano20_etapa_c" -v`
   - `./.venv/bin/python3 edit/tools/gerenciador_projeto.py all`
+
+---
+
+## [2026-12-15 09:58] - Plano 22 (Fase 0): Linha de Base, Instrumentação de Frame Budget, Ficha da Câmera e Feature Flags
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluída (instrumentação, testes, sincronização e análise da linha de base inicial em `lib/Dados_plotter/`)
+* **Motivo da Alteração:** Estabelecer linha de base mensurável antes das otimizações das Fases 1–6, medindo orçamento de frame, taxa de bloqueios `BLK:*` por minuto, capacidades/trava real da câmera e permitindo testes A/B via `state.perfFlags`.
+* **Modificações Realizadas:**
+  1. **Orçamento de Frame (`edit/src/app.js`, `edit/src/workers/laser-worker.js`, `edit/src/ballistics_echarts.js`):**
+     - `laser-worker.js` agora mede e devolve `workerMs` em todos os retornos `detect-result` sem alterar a lógica de detecção.
+     - `ballistics_echarts.js` mede `chronoUiMs` em `tickChrono()` e envia para `window.recordPerfMetric('chronoUiMs', ...)`.
+     - `app.js` acumula em buffers circulares pré-alocados (`120` amostras, média móvel + `p95` + `max`) as métricas `drawMs`, `captureMs`, `laserWorkerMs`, `watchdogMs` e `chronoUiMs`, além de contabilizar `droppedFrames` via `metadata.presentedFrames` do `requestVideoFrameCallback`.
+  2. **Contadores de Bloqueios e Ficha da Câmera (`edit/src/app.js`):**
+     - Contadores contínuos (inclusive com o Serial Plotter fechado) de tiros válidos (`HIT`) e bloqueios `BLK:SHIFT / PROP / CONT / DARK_1PX / IMU / REANCHOR / COOL` (+ `BURST_GUARD`, `OPTICAL_DRIFT`) com taxa por minuto, ajustando `HIT` em `rollbackRecentShots`.
+     - `state.cameraCapabilities` preenchido via `track.getSettings()` / `track.getCapabilities()` na abertura da câmera e após `applyCameraHardwareLock`, registrando resolução, `frameRate`, `exposureMode`, `whiteBalanceMode`, `focusMode`, `resizeMode` e status `AE:LOCKED` / `AE:AUTO`.
+  3. **Feature Flags (`edit/src/app.js`):**
+     - Adicionado `state.perfFlags` persistido em `localStorage` (`targets_virtu_perf_flags_v1`), com helpers globais `getPerfFlags()`, `setPerfFlag()`, `resetPerfFlags()`, `getFrameBudgetStats()` e `resetFrameBudgetStats()`. Todas as flags das Fases 2–6 iniciam em `false` (`perfProfile: "baseline"`).
+  4. **Exportação no Serial Plotter (`edit/src/laser_plotter.js`):**
+     - `LaserPlotterEngine` integrado com `setDiagnosticsProvider()` e contadores próprios de eventos, exportando metadados da Fase 0 (ficha da câmera, frame budget média/p95, `droppedFrames`, contadores `HIT`/`BLK:*` por minuto e `perfFlags`) como linhas `# ...` no rodapé do CSV (preservando o cabeçalho padrão na primeira linha) e no objeto `diagnostics` do JSON.
+  5. **Testes e Sincronização (`test/test_fase0_instrumentacao.py`, `backup/src/`, `data/`, `android_app/www/`):**
+     - Criado `test/test_fase0_instrumentacao.py` validando `workerMs`, ring buffer/p95, `droppedFrames`, contadores/min, ficha da câmera, `perfFlags` e exportação CSV/JSON.
+     - Sincronizado o projeto via `gerenciador_projeto.py all`.
+* **Como Testar:**
+  - `node --check edit/src/app.js && node --check edit/src/workers/laser-worker.js && node --check edit/src/laser_plotter.js && node --check edit/src/ballistics_echarts.js`
+  - `.venv/bin/pytest test/test_fase0_instrumentacao.py test/test_backend_and_cadence.py test/test_aruco_universal.py test/test_homografia.py test/test_performance_backend.py`
+  - `python3 edit/tools/gerenciador_projeto.py all`
+
+---
+
+## [2026-12-15 10:26] - Plano 22 (Fase 1): Ganhos Rápidos sem Impacto na Lógica de Detecção
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluída, testada e sincronizada
+* **Motivo da Alteração:** Reduzir drasticamente a carga da Main Thread (reflow a 60 FPS no cronômetro, cópia dupla de buffers, `putImageData` de 1,92 MB por tiro, redesenho do Serial Plotter, tabela completa de tiros, alocações no IMU e bloqueio de boot pelo jsPDF) sem alterar a lógica de detecção do laser.
+* **Modificações Realizadas:**
+  1. **Cronômetro e KPIs (`edit/src/ballistics_echarts.js`):**
+     - `tickChrono()` desacoplado de `updateRoundKpisUI()` via `updateChronoOnlyUI()` (cache de `#round-chrono`, `.textContent` e escrita apenas quando a string muda, ~10 Hz).
+     - `scheduleRoundKpisUpdate()` agrupa atualizações de KPIs orientadas a eventos em um único `requestAnimationFrame` (`kpisDirty`).
+  2. **Zero-copy real (`edit/src/app.js`, `edit/src/workers/laser-worker.js`, `edit/src/workers/aruco-worker.js`):**
+     - Removidos `copyIntoRecycledBuffer`, `recycledArucoBuffer`, `recycledLaserBuffer` e o retorno `recycledBuffer` dos workers; transferência direta unidirecional de `imgData.data.buffer`.
+  3. **Cache GPU do Alvo (`edit/src/app.js`):**
+     - Adicionado `lockedTargetCanvas` / `lockedTargetCtx` em `warpTargetView()` para reusar `targetCtx.drawImage(lockedTargetCanvas, 0, 0)` a cada disparo sem repetir `putImageData`.
+  4. **Serial Plotter (`edit/src/laser_plotter.js`):**
+     - Agrupamento das linhas `BLK` e `HIT` em dois passes únicos de `beginPath()...stroke()`, `dpr = Math.min(1.5, devicePixelRatio)`, throttle de redesenho (`75 ms`, ~13,3 Hz), reuso de `_lastEventScratch`/`_frameScratch` e cabeçalho com `FPS`, `Worker ms` e `AE:LOCKED/AUTO`.
+  5. **Tabela de Tiros e IMU (`edit/src/app.js`):**
+     - `renderShotsTable(newShot)` incremental via `insertAdjacentHTML('afterbegin', ...)` com flag `shotsTableDirty` quando a aba Estatísticas está oculta.
+     - Reuso in-place de `_imuThresholdsScratch`, `state.imuGravity` e `state.imuLatestOrientation` em `handleDeviceMotion`/`handleDeviceOrientation`.
+  6. **Boot e Lazy-load (`edit/src/index.html`, `edit/src/exam_pdf_report.js`):**
+     - Adicionado `defer` em todos os scripts de inicialização e carregamento sob demanda de `lib/jspdf.umd.min.js` via `ensureJsPdfLoaded()`.
+  7. **Testes e Sincronização (`test/test_fase1_otimizacoes.py`, `test/test_frontend_diagnostics.py`, `test/test_backend_and_cadence.py`, `backup/src/`, `data/`, `android_app/www/`):**
+     - Criado `test/test_fase1_otimizacoes.py` e atualizados testes substituídos de ping-pong/tag de script. Sincronizado via `gerenciador_projeto.py all`.
+* **Como Testar:**
+  - `node --check edit/src/app.js && node --check edit/src/ballistics_echarts.js && node --check edit/src/laser_plotter.js && node --check edit/src/exam_pdf_report.js && node --check edit/src/workers/laser-worker.js && node --check edit/src/workers/aruco-worker.js`
+  - `.venv/bin/pytest test/test_fase0_instrumentacao.py test/test_fase1_otimizacoes.py test/test_backend_and_cadence.py test/test_aruco_universal.py test/test_homografia.py test/test_performance_backend.py`
+  - `.venv/bin/python3 edit/tools/gerenciador_projeto.py all`
+
+---
+
+## [2026-12-15 11:05] - Plano 22 (Anexo B): Estudo Comparativo em Bancada (18 Cenários `CAMERA_1`)
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Objetivo:** Consolidar os 18 pares CSV+JSON gravados em `lib/Dados_plotter/COMPUTADOR/CAMERA_1/` (`VGA`, `QHD`, `HD` × `Localhost`, `WIFI_LAN` × `15/30/60 FPS`) como base empírica antes da Fase 2.
+* **Principais Achados Documentados em `Regras/22_plano_otimizacao_mobile_fps_e_cameras.md`:**
+  1. Validação em campo da Fase 1: `chronoUiMs` caiu de `0,56–0,58 ms` avg para `0,000–0,058 ms` avg (`0 ms` p95 em 17/18 capturas).
+  2. Identificado que `applyCameraFpsProfile()` ao alterar apenas `frameRate` levou o driver a subir o stream de volta para `1280×720` em 4/6 testes `VGA` e 5/6 testes `QHD` (elevando `captureMs` de `2,2–3,0 ms` para `5,5–8,8 ms`).
+  3. Confirmado que `HD` (`1280×720`) eleva `watchdogMs` para `72–89 ms` avg (`99–122 ms` p95, `144 ms` máx) e que `60 FPS` em sensor `30 Hz` gera reprocessamento de frames repetidos (`34–58` drops e `80–123 BLK:COOL/min`).
+  4. `Localhost` e `WIFI_LAN` apresentaram desempenho equivalente (`24/24` hits em todos os 18 testes).
+
+---
+
+## [2026-12-15 11:12] - Plano 22 (Fase 2): Normalização da Resolução de Processamento e Limiares Relativos à ROI
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluída, testada e sincronizada
+* **Motivo da Alteração:** Padronizar o espaço de coordenadas e reduzir `drawMs`, `captureMs`, `laserWorkerMs` e `watchdogMs` em dispositivos 720p/1080p, corrigindo também o desvio silencioso para `1280×720` na troca de FPS e o reprocessamento de frames repetidos em 60 FPS identificados no Anexo B.
+* **Modificações Realizadas:**
+  1. **Teto do `cameraCanvas` (`edit/src/app.js`):**
+     - Implementadas `computeCappedCanvasSize()` e `syncCameraCanvasDimensions()` (padrão `procMaxSide: 640`, mantendo proporção e invalidando `markerCache`, `lockedTargetCanvas` e fundo do laser).
+     - Atualizado `applyCameraZoom()`, `startCamera()`, `applyCameraFpsProfile()` e `processCameraFrame()` para manter o teto sincronizado.
+  2. **Constraints do driver e `rVFC` (`edit/src/app.js`):**
+     - Adicionado `resizeMode: { ideal: "crop-and-scale" }` em `_openCameraStream()` com fallback `verifyAndAdjustCropAndScale()` para `"none"` se houver corte severo.
+     - `applyCameraFpsProfile()` passa a preservar `width`, `height` e `resizeMode` em `track.applyConstraints()`.
+     - `startVideoCaptureLoop()` ignora callbacks `rVFC` duplicados quando `mediaTime` e `presentedFrames` não avançam.
+  3. **Limiar `SHIFT` relativo à grade (`edit/src/workers/laser-worker.js`, `edit/src/app.js`):**
+     - Substituídas as 4 ocorrências de `hitCount > 1500` por `shiftMaxHits = Math.max(250, Math.round(gridW * gridH * 0.025))` (calculado quando a ROI muda), controlado pela flag `state.perfFlags.relativeShiftThreshold` (padrão `true` em `targets_virtu_perf_flags_v2`).
+  4. **Testes e Sincronização (`test/test_fase2_resolucao.py`, `test/test_fase0_instrumentacao.py`, `backup/src/`, `data/`, `android_app/www/`):**
+     - Criado `test/test_fase2_resolucao.py` e sincronizado via `gerenciador_projeto.py all`.
+* **Como Testar:**
+  - `node --check edit/src/app.js && node --check edit/src/workers/laser-worker.js`
+  - `.venv/bin/pytest test/test_fase0_instrumentacao.py test/test_fase1_otimizacoes.py test/test_fase2_resolucao.py test/test_backend_and_cadence.py test/test_aruco_universal.py test/test_homografia.py test/test_performance_backend.py`
+  - `.venv/bin/python3 edit/tools/gerenciador_projeto.py all`
+
+---
+
+## [2026-12-15 11:20] - Plano 22 (Anexo C): Validação A/B em Campo Pós-Fase 2
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Objetivo:** Documentar o comparativo antes/depois da Fase 2 nas 3 capturas Wi-Fi LAN (`HD 30FPS`, `VGA 30FPS`, `HD 60FPS`) em `lib/Dados_plotter/COMPUTADOR/CAMERA_1/`.
+* **Resultados Comprovados:**
+  - `HD 30FPS` e `HD 60FPS` (`1280×720 → 640×360`): `laserWorkerMs` caiu **68–69%** (`6,2–6,6 → 2,0–2,1 ms` avg; `p95` `8 → 3 ms`), `watchdogMs` caiu **54%** (`83–89 → 37,9–41,2 ms` avg; máx `144 → 63–70 ms`), `24/24` tiros preservados.
+  - `VGA 30FPS`: stream manteve `640×480@30` após troca de FPS, reduzindo `captureMs` em **63%** (`6,8 → 2,5 ms` avg).
+
+---
+
+## [2026-12-15 11:28] - Plano 22 (Fase 3): Padronização de Câmeras Heterogêneas e Redução de `BLK:*`
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluída, testada e sincronizada
+* **Motivo da Alteração:** Estabilizar a detecção entre sensores distintos (travando ISP quando suportado, compensando oscilações de ganho/flicker em `AE:AUTO`, normalizando EMAs por `dt` real do frame, exigindo `≥ 4` frames para `CONT` e filtrando picos únicos de ruído MEMS no IMU).
+* **Modificações Realizadas:**
+  1. **Trava segura de ISP (`edit/src/app.js`):**
+     - `applyCameraHardwareLock(true)` executada após o warmup (`360 ms`) com leitura prévia de `getSettings()` (`exposureTime`, `iso`, `colorTemperature`, `focusDistance`), validação pós-trava de `exposureMode` e luminância média da ROI (`measureRoiMeanLuminance()`, ±12 níveis) e reversão automática para `continuous` (`AE:AUTO`) em caso de divergência.
+  2. **EMA contínua `α(dt)`, `CONT` e perfil `AE:AUTO` (`edit/src/workers/laser-worker.js`, `edit/src/app.js`):**
+     - Envio de `frameTs` (`captureTime` → `expectedDisplayTime` → `now`) e pré-cálculo de `α(dt) = 1 − e^(−dt/τ)` por frame (`τ` calibrado para 15 FPS).
+     - `continuousLight` agora exige `elapsed > CONTINUOUS_MAX_MS && consecutiveHighFrames >= 4`.
+     - Subtração de deslocamento global neutro de curto prazo (`aeMeanShiftEmaR/G/B`) em `AE:AUTO` antes da classificação por pixel.
+  3. **IMU com confirmação (`edit/src/app.js`):**
+     - Passa-baixa (`0.50 / 0.50`) e gatilho com `≥ 2` amostras em `≤ 80 ms` (ou `≥ 2×` limiar). Flags da Fase 3 ativadas por padrão em `targets_virtu_perf_flags_v3`.
+  4. **Testes e Sincronização (`test/test_fase3_cameras.py`, `test/test_fase0_instrumentacao.py`, `test/test_backend_and_cadence.py`, `backup/src/`, `data/`, `android_app/www/`):**
+     - Criado `test/test_fase3_cameras.py` e sincronizado via `gerenciador_projeto.py all`.
+* **Como Testar:**
+  - `node --check edit/src/app.js && node --check edit/src/workers/laser-worker.js`
+  - `.venv/bin/pytest test/test_fase0_instrumentacao.py test/test_fase1_otimizacoes.py test/test_fase2_resolucao.py test/test_fase3_cameras.py test/test_backend_and_cadence.py test/test_aruco_universal.py test/test_homografia.py test/test_performance_backend.py`
+  - `.venv/bin/python3 edit/tools/gerenciador_projeto.py all`
+
+---
+
+## [2026-12-15 11:36] - Plano 22 (Fase 4): Watchdog Óptico e Motor ArUco
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluída, testada e sincronizada
+* **Motivo da Alteração:** Reduzir o tempo e a área de varredura do watchdog óptico contínuo (derrubando `watchdogMs` em `>= 70%`), adaptar a cadência do watchdog quando o IMU confirmar estabilidade sem abrir brecha contra drift/tremores, e cortar pela metade a RAM do buffer integral do motor ArUco.
+* **Modificações Realizadas:**
+  1. **Watchdog Adaptativo e Rollback Alinhado (`edit/src/app.js`):**
+     - `getEffectiveWatchdogIntervalMs()` mantém base `800 ms` sem IMU ou com IMU instável e amplia até `1600 ms` quando `imuHasData && imuStableSince > 0 && (now - imuStableSince) >= 2000`.
+     - Recuperação de micro-tremor (`triggerImuMicroTremorPause`) e rejeição abrupta `BLK:SHIFT` em `handleLaserResult()` acionam verificação imediata (`opticalWatchdogForceNext = true`).
+     - `getWatchdogRollbackWindowMs()` alinha `rollbackRecentShots` para `max(250, effectiveInterval + 100)` em `optical_drift` / `aruco_lost`.
+  2. **Watchdog em Atlas 2×2 com Fallback Automático (`edit/src/app.js`, `edit/src/workers/aruco-worker.js`):**
+     - `computeWatchdogAtlasLayout()` e `captureOpticalWatchdogPayload()` recortam 4 janelas (`2,5×` o marcador, com quiet zone de `12 px`) ao redor de `state.targetCorners.markerBoxes` em grade 2×2 no `watchdogCanvas`.
+     - `aruco-worker.js` executa `detectForMode(..., isAtlas=true)` sem downsample e remapeia (`remapAtlasMarkers`) centros/cantos para o frame original antes de `identifyTargetCorners`.
+     - Falha consecutiva `2×` no atlas (`opticalWatchdogAtlasFailStreak >= 2`) ativa `opticalWatchdogAtlasFallback = true` e força rechecagem imediata em frame inteiro.
+     - Flags `adaptiveWatchdog` e `atlasWatchdog` ativadas por padrão (`targets_virtu_perf_flags_v4`).
+  3. **Economia de RAM no ArUco (`edit/src/lib/aruco_universal.js`, `edit/src/app.js`):**
+     - `this.integralBuffer` convertido para `Uint32Array((w + 1) * (h + 1))`.
+     - `state.arucoDetector` inicializado como `null` e instanciado sob demanda via `ensureMainThreadArucoDetector()` apenas quando Workers não estão disponíveis ou falham.
+  4. **Testes e Sincronização (`test/test_fase4_watchdog.py`, `test/test_fase0_instrumentacao.py`, `backup/src/`, `data/`, `android_app/www/`):**
+     - Criado `test/test_fase4_watchdog.py` validando `Uint32Array`, instanciação preguiçosa, cadência adaptativa + triggers imediatos + rollback alinhado, e round-trip completo no `aruco-worker` com redução de pixels/tempo `>= 70%`, erro `<= 1,5 px` e fallback após `2` falhas.
+* **Como Testar:**
+  - `node --check edit/src/app.js && node --check edit/src/workers/aruco-worker.js && node --check edit/src/lib/aruco_universal.js`
+  - `.venv/bin/pytest test/test_fase0_instrumentacao.py test/test_fase1_otimizacoes.py test/test_fase2_resolucao.py test/test_fase3_cameras.py test/test_fase4_watchdog.py test/test_backend_and_cadence.py test/test_aruco_universal.py test/test_homografia.py test/test_performance_backend.py`
+  - `.venv/bin/python3 edit/tools/gerenciador_projeto.py all`
+
+---
+
+## [2026-12-15 11:51] - Plano 22 (Anexo D): Análise de Campo Pós-Fases 3 e 4 (`CAMERA_1` · HD)
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Objetivo:** Analisar e documentar as 3 capturas em `lib/Dados_plotter/COMPUTADOR/CAMERA_1/HD/POS_FASE4/` comparando com a Fase 2 (Anexo C).
+* **Principais Conclusões:**
+  - `24/24` disparos válidos em todas as 3 rodadas (`0` `BLK:SHIFT`, `0` `BLK:CONT`, `0` `OPTICAL_DRIFT`; `dropPct = 0.16%` em 30 FPS e `1.68%` em 60 FPS na aba Alvo).
+  - `laserWorkerMs` manteve `p95 = 3 ms` (`avg 2.1–2.6 ms` em `AE:AUTO`).
+  - **Descoberta importante no `watchdogMs`:** ficou em `35.4–41.6 ms` avg (`52–61 ms` p95, apenas `-7%` a `-18%` vs Fase 2) porque `computeWatchdogAtlasLayout()` multiplicou `2.5×` sobre `markerBoxes` já acrescidos de `pad = 8 px` (`+16 px`), inflando o atlas acima do corte de `65%` da área em `640×360` e fazendo-o cair em frame inteiro. Documentada ação corretiva (descontar o padding prévio no cálculo do tile + expor modo `atlas`/`full` em `diagnostics`).
+
+---
+
+## [2026-12-15 11:59] - Plano 22 (Correção do Atlas 2×2 + Fase 5): Micro-otimizações do `laser-worker.js`
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluída, testada e sincronizada
+* **Motivo da Alteração:** Corrigir o dimensionamento do atlas 2×2 apontado no Anexo D (garantindo que funcione em `640×360` com marcadores de `45–55 px` e registrando o modo em `diagnostics.watchdog`) e executar a Fase 5 para derrubar `laserWorkerMs` para `p95 ≤ 1,5 ms` mantendo paridade com a lógica anterior.
+* **Modificações Realizadas:**
+  1. **Correção do Atlas 2×2 e Telemetria (`edit/src/app.js`):**
+     - `computeWatchdogAtlasLayout()` agora desconta os `16 px` de `pad = 8` de `_extractMarkerBoxes()`, usando lado `max(48, min(rawSide + min(40, round(rawSide * 0.7)), min(fullW, fullH, 200)))` com `gap = 8`.
+     - `captureOpticalWatchdogPayload()` e `getFrameBudgetStats()` registram `watchdog: { mode, atlasWidth, atlasHeight, atlasChecks, fullChecks, fallbackActive, effectiveIntervalMs }`.
+  2. **Micro-otimizações do `laser-worker.js` e fallback (`edit/src/workers/laser-worker.js`, `edit/src/app.js`):**
+     - Adicionada máscara em cache `excludeMask` (`ensureExcludeMask`) para `copyFrameToBgAndAmbient()` e passe principal (e `state.laserExcludeMask` no fallback de `detectLaserImpulse()`).
+     - `isProportional` reescrito sem divisão (`mn >= mx * (1 - tol)`), com curto-circuito de limiares em `DARK`/`SAT` e reuso de `propRedAny` em `propRejectedCount`.
+     - Eliminado segundo passe `accelerateBgConvergence` em `continuousLight`/`isModerateGlobalShift` via `accelNextFrame = true`.
+     - Rastreamento de `peakScore`/`peakR` restrito a `wantTelemetry === true`, e constantes `steadyAlpha`/`steadyKeep`/`haloKeep` içadas fora do loop.
+     - Mantido `Float32Array` após benchmark comprovar que `Uint16Array` Q8 foi mais lento (`0.934 ms` avg / `1.692 ms` p95 vs `0.732 ms` avg / `0.891 ms` p95).
+     - Corrigida referência indefinida `effThreshDyn`/`minDeltaRDyn` → `redThresholdDynamic`/`redMinJumpDynamic` no fallback de `detectLaserImpulse()`. Flag `laserWorkerOpt: true` ativada em `targets_virtu_perf_flags_v5`.
+  3. **Testes e Sincronização (`test/test_fase5_laser_opt.py`, `test/test_fase0_instrumentacao.py`, `backup/src/`, `data/`, `android_app/www/`):**
+     - Criado `test/test_fase5_laser_opt.py` cobrindo atlas em `640×360`, *golden test* de 23 cenários, benchmark `p95 ≤ 1,5 ms` e paridade do fallback.
+* **Como Testar:**
+  - `node --check edit/src/app.js && node --check edit/src/workers/laser-worker.js && node --check edit/src/workers/aruco-worker.js && node --check edit/src/lib/aruco_universal.js`
+  - `.venv/bin/pytest test/test_fase0_instrumentacao.py test/test_fase1_otimizacoes.py test/test_fase2_resolucao.py test/test_fase3_cameras.py test/test_fase4_watchdog.py test/test_fase5_laser_opt.py test/test_backend_and_cadence.py test/test_aruco_universal.py test/test_homografia.py test/test_performance_backend.py`
+  - `.venv/bin/python3 edit/tools/gerenciador_projeto.py all`
+
+---
+
+## [2026-12-15 13:04] - Plano 22 (Anexo E): Análise de Campo Pós-Fase 5 (`CAMERA_1` · HD)
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Objetivo:** Analisar e documentar as capturas pós-Fase 5 em `lib/Dados_plotter/COMPUTADOR/CAMERA_1/HD/POS_FASE5/` (`15-54-33.json` em 30 FPS e `16-00-03.json` em 60 FPS).
+* **Principais Conclusões:**
+  - `laserWorkerMs` caiu para **`1.51 ms` avg** em HD 60 FPS (`-43%` vs Pós-F4 e `-77%` vs baseline) e **`1.80 ms` avg** em HD 30 FPS (`-71%` vs baseline), mesmo com o Serial Plotter aberto (`telemetryEnabled = true`) e `AE:AUTO`.
+  - `watchdogMs` caiu para **`31.4 ms` avg / `50 ms` p95** (30 FPS) e **`35.3 ms` avg / `60 ms` p95** (60 FPS) (`-60%` a `-62%` acumulado vs baseline), mantendo `24/24` tiros e `0` `SHIFT`/`CONT`/`OPTICAL_DRIFT`.
+  - Identificado que `LaserPlotter.getDiagnosticsSnapshot()` (`edit/src/laser_plotter.js`) ainda não repassa o campo `ext.watchdog` para o JSON exportado.
+
+---
+
+## [2026-12-15 13:09] - Plano 22 (Fase 6): Ciclo de Vida Mobile, Perfis, Backoff e `OffscreenCanvas`
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluída, testada e sincronizada
+* **Motivo da Alteração:** Garantir retomada segura de câmera/IMU/laser após suspensão em background no mobile, evitar tempestade de rede quando offline via backoff do heartbeat, adaptar automaticamente FPS/resolução/plotter por dispositivo via perfis, preparar pipeline experimental zero-Main-Thread-canvas com `OffscreenCanvas` e completar a observabilidade do `watchdog` no JSON do `LaserPlotter`.
+* **Modificações Realizadas:**
+  1. **Ciclo de Vida Mobile (`edit/src/app.js`):**
+     - `handleAppVisibilityChange()` e `reopenCameraAfterBackground()` param IMU/watchdog em `hidden` e, em `visible`, reabrem o stream se `track.readyState === "ended" || track.muted` mantendo `deviceId`/resolução, executam `resetLaserBackground(true)` e exigem confirmação do watchdog (`awaitingWatchdogResume`) antes de rearmar o laser. Handlers `track.onmute`/`onunmute`/`onended` adicionados.
+  2. **Heartbeat com Backoff (`edit/src/app.js`):**
+     - `getNextHeartbeatIntervalMs()` e `scheduleNextHeartbeat()` escalam de `20 s → 60 s → 120 s → 300 s` a partir de 2 falhas consecutivas e retornam a `20 s` no primeiro sucesso.
+  3. **Perfis de Desempenho + Seletor Automático (`edit/src/index.html`, `edit/src/app.js`, `edit/src/laser_plotter.js`):**
+     - Adicionado `#select-perf-profile` (`auto`, `eco`, `balanced`, `high`) em Ajustes, padrão **`auto`** em `targets_virtu_perf_flags_v6`.
+     - `evaluateAutoPerfProfile()` decide após `10 s` de coleta de `frameBudget`; `applyPerfProfile()` atualiza `procMaxSide`, `targetFps`, teto de watchdog e `LaserPlotter.setDrawHz(10|15)`.
+  4. **Experimental `OffscreenCanvas` (`edit/src/app.js`, `edit/src/workers/laser-worker.js`):**
+     - Atrás de `offscreenLaserWorker: false`, captura ROI via `createImageBitmap(video, ...)` e transfere para `OffscreenCanvas` no worker com descarte de frames fora de ordem por `frameTs`/`seq` e fallback automático.
+  5. **Manifest & Telemetria (`AndroidManifest.xml`, `edit/src/laser_plotter.js`, `edit/src/app.js`):**
+     - Declarado `android:hardwareAccelerated="true"` em `AndroidManifest.xml`.
+     - `LaserPlotter.getDiagnosticsSnapshot()` passou a incluir `watchdog` completo (`mode`, `atlasWidth`, `atlasHeight`, `atlasChecks`, `fullChecks`, `fallbackActive`, `workerLastMs`, `roundTripLastMs`).
+  6. **Testes e Sincronização (`test/test_fase6_lifecycle.py`, `backup/src/`, `data/`, `android_app/www/`):**
+     - Criado `test/test_fase6_lifecycle.py` cobrindo todas as 5 entregas da fase; tudo sincronizado via `gerenciador_projeto.py all`.
+* **Como Testar:**
+  - `node --check edit/src/app.js && node --check edit/src/laser_plotter.js && node --check edit/src/workers/laser-worker.js && node --check edit/src/workers/aruco-worker.js && node --check edit/src/lib/aruco_universal.js`
+  - `.venv/bin/pytest test/test_fase0_instrumentacao.py test/test_fase1_otimizacoes.py test/test_fase2_resolucao.py test/test_fase3_cameras.py test/test_fase4_watchdog.py test/test_fase5_laser_opt.py test/test_fase6_lifecycle.py test/test_backend_and_cadence.py test/test_aruco_universal.py test/test_homografia.py test/test_performance_backend.py`
+  - `.venv/bin/python3 edit/tools/gerenciador_projeto.py all`
+
+---
+
+## [2026-12-15 13:25] - Plano 22 (Fase 7): Validação Automatizada Consolidada e Sincronização Final
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluída, testada e sincronizada
+* **Motivo da Alteração:** Executar a suíte consolidada de regressão e matriz de câmeras heterogêneas (Fases 0–7), consolidar os resultados de campo no Plano 22 e sincronizar todos os alvos de produção e Android.
+* **Modificações Realizadas:**
+  1. **Matriz de Testes Consolidada (`test/test_fase7_consolidacao.py`):**
+     - Validados cenários `480p` (`10 FPS`, flicker `100 Hz`), `1080p → 640×360` (`15 FPS` e `30 FPS`, flicker `120 Hz`) em `AE:AUTO` com `0` falsos positivos, `0` `BLK:SHIFT/PROP/CONT` espúrios, `5/5` disparos rápidos (`155–200 ms`), Dark Zone preservada e `laserWorkerMs` mediano `< 2 ms`.
+     - Validada rejeição de picos MEMS isolados no IMU e cobertura do rollback do watchdog (`1700 ms`) sobre todo o intervalo efetivo (`1600 ms`).
+  2. **Documentação & Sincronização (`Regras/22_plano_otimizacao_mobile_fps_e_cameras.md`, `backup/src/`, `data/`, `android_app/www/`):**
+     - Fase 7 marcada como concluída no Plano 22 com consolidação das medições dos Anexos A–E.
+     - Todos os 17 arquivos sincronizados via `edit/tools/gerenciador_projeto.py all`.
+* **Como Testar:**
+  - `.venv/bin/pytest test/test_fase0_instrumentacao.py test/test_fase1_otimizacoes.py test/test_fase2_resolucao.py test/test_fase3_cameras.py test/test_fase4_watchdog.py test/test_fase5_laser_opt.py test/test_fase6_lifecycle.py test/test_fase7_consolidacao.py test/test_backend_and_cadence.py test/test_aruco_universal.py test/test_homografia.py test/test_performance_backend.py test/test_agrupamento.py test/test_cache_backend.py`
+  - `.venv/bin/pytest test/test_frontend_diagnostics.py`
+  - `.venv/bin/python3 edit/tools/gerenciador_projeto.py all`
+
+
+---
+
+## [2026-12-17 10:08] - Plano 23 (Fase 1): Base Responsiva (Só CSS)
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluída, testada e sincronizada
+* **Motivo da Alteração:** Estabelecer a base responsiva de 320px a 2560px (incluindo Androids compactos, tablets e celulares em paisagem no tripé), suporte a `dvh` com reserva `vh`, áreas seguras (`env(safe-area-inset-*)`), alvos de toque confortáveis (`>= 44×44px`) e modais em tela cheia no mobile.
+* **Modificações Realizadas (`edit/src/style.css`):**
+  1. **`dvh` + `vh` e áreas seguras:**
+     - Adicionado `min-height: 100dvh` e `overflow-x: clip` após `100vh` em `html, body` e `.app-shell`, além de `dvh` após `vh` nos visores de Câmera/Alvo desktop (`@media (min-width: 1080px)`), modais (`.pdf-modal-card`, `.plotter-modal-card`) e `.plotter-canvas-wrap` (`clamp(160px, 32dvh, 260px)` com reserva `vh`).
+     - Adicionadas `env(safe-area-inset-top/bottom/left/right)` em `.site-header`, `.bottom-nav`, `.app-shell`, `.master-start-btn` (calculado via `--nav-height`) e `.pdf-modal-backdrop`.
+     - Tipografia fluida com `clamp()` aplicada exclusivamente em `.round-kpi-val` e `.big` (mantendo `font-weight: 700`).
+  2. **Novas faixas responsivas (preservando os 5 blocos M1/M2/D1/D2/D3):**
+     - **Estreita (`@media (max-width: 360px)`):** espaçamento 10px, botões de zoom compactos e placar `.round-kpi-grid` em 1 linha de 3 valores.
+     - **Tablet (`@media (min-width: 840px) and (max-width: 1079px)`):** Câmera e Alvo com visor + painel lateral de `300px` e Estatísticas com `.stats-grid-4` em 4 colunas (navegação inferior preservada).
+     - **Paisagem curta (`@media (orientation: landscape) and (max-height: 540px)`):** topo compacto (`44px`), barra inferior (`--nav-height: 48px`), visor à esquerda e controles à direita dentro da aba ativa (`#panel-camera` e `#panel-target`), além de ajustes em grade de 2 colunas.
+  3. **Modais mobile (`<= 560px`) e toque confortável (`pointer: coarse`):**
+     - Modais `#pdf-export-modal` e `#serial-plotter-modal` em tela cheia (`100dvh` com reserva `100vh`) com cabeçalho e ações fixos e rolagem apenas no miolo.
+     - Mínimo `44×44px` em `@media (pointer: coarse)` para `.theme-quick-btn`, `.btn-compact`, `.zoom-preset-btn`, `.inline-check-label`, `.select-clean`, `.select-compact`, `.toggle-item` e `.plotter-series-chk`.
+* **Como Testar:**
+  - `.venv/bin/pytest test/test_frontend_diagnostics.py -v` (todas as regras visuais de `Regras/05` e `Regras/06`, layout desktop `390px 1fr` e faixas de pixels passando; 4 falhas pré-existentes de IDs órfãos do IMU em `app.js`/`index.html` não relacionadas a esta fase).
+  - `.venv/bin/python3 edit/tools/gerenciador_projeto.py all`
+
+
+---
+
+## [2026-12-17 10:15] - Plano 23 (Fase 2): Estados no `<body>`, Status e Telas Vazias
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluída, testada e sincronizada
+* **Motivo da Alteração:** Criar a fonte única de verdade visual via classes no `<body>`, traduzir o status do cabeçalho para linguagem simples, exibir título da etapa no topo mobile, adicionar indicadores discretos nas abas, telas vazias nas abas Alvo e Estatísticas e visibilidade/limite seguro do botão START.
+* **Modificações Realizadas:**
+  1. **Estados no `<body>` (`edit/src/app.js`, `edit/src/ballistics_echarts.js`):**
+     - `is-camera-on`: ligada em `startCamera()` / `reopenCameraAfterBackground()` e desligada em `stopCamera()` / `shutdownCamera()`.
+     - `is-target-locked`: ligada em `lockTargetWithCorners()` / `reopenCameraAfterBackground()` e desligada em `unlockTarget()`, `shutdownCamera()`, `videoTrack.onended` e `onCameraMotionOrDriftDetected()`.
+     - `is-round-active`: controlada em `atualizarBotaoStart()` para `preparing`/`running` vs `idle`/`stopped`.
+     - `has-shots`: sincronizada por evento de disparo/sessão via `syncSessionShotsBodyState()` (e fallback em `app.js`), zerada em `resetAllRounds()` e com `scheduleChartResize()` ao revelar gráficos visíveis.
+  2. **Status em linguagem simples e título no topo (`edit/src/app.js`, `edit/src/index.html`, `edit/src/style.css`):**
+     - Tabela `STATUS_BADGE_MAP` em `updateStatusBadge()` mapeando `AGUARDANDO → CÂMERA DESLIGADA`, `CAMERA ATIVA → ENQUADRE O ALVO`, `ALVO TRAVADO → PRONTO PARA START` e rodada ativa `→ EM RODADA`.
+     - Título da aba ativa exibido à esquerda do `.site-header` no mobile (`<= 1079px`) via CSS a partir de `body.tab-*` (`Câmera`, `Alvo`, `Estatísticas`, `Ajustes`).
+  3. **Telas vazias, indicadores e START (`edit/src/index.html`, `edit/src/style.css`, `edit/src/app.js`):**
+     - Adicionados `#target-empty-state` (`Nenhum alvo travado` + `#btn-empty-go-camera`) sobre `.target-canvas-box` e `#stats-empty-state` (`Nenhum disparo registrado ainda.` + `#btn-empty-go-target`) em `#panel-stats`.
+     - Indicadores discretos nas abas desktop e mobile (`.tab-lock-dot` 6px verde na aba Câmera; `.tab-shot-badge` `[data-stats-count]` atualizado por evento na aba Estatísticas).
+     - Regras CSS ocultando `.master-start-btn` fora de câmera ativa ou em Ajustes quando não há rodada em curso, mantendo-o sempre visível durante `is-round-active`; `getBottomMargin()` e `switchTab()` revalidam o limite inferior considerando `.bottom-nav` e `--safe-bottom`.
+* **Como Testar:**
+  - `node --check edit/src/app.js && node --check edit/src/ballistics_echarts.js`
+  - `.venv/bin/pytest test/test_frontend_diagnostics.py -v` (63 passaram; apenas as 4 falhas pré-existentes dos IDs órfãos do IMU em `app.js`/`index.html`).
+  - `.venv/bin/python3 edit/tools/gerenciador_projeto.py all`
+
+
+---
+
+## [2026-12-17 10:18] - Plano 23 (Fase 4): Estatísticas e Ajustes
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluída, testada e sincronizada
+* **Motivo da Alteração:** Substituir a página longa de Estatísticas no mobile (`< 1080px`) pelo seletor `Mapa | Gráficos | Histórico` com `scheduleChartResize()` sob demanda, ocultar colunas secundárias das tabelas em telas estreitas (`<= 480px`) e recolher os parâmetros técnicos avançados da aba Ajustes em `<details>`.
+* **Modificações Realizadas:**
+  1. **Seletor de seção em Estatísticas (`edit/src/index.html`, `edit/src/style.css`, `edit/src/ballistics_echarts.js`):**
+     - Adicionado `#stats-subtabs` (`Mapa`, `Gráficos`, `Histórico`) visível apenas abaixo de `1080px`, controlando `data-stats-section` em `#stats-desktop-grid` e mantendo os painéis `[data-stats-panel="mapa|graficos|historico"]` simultâneos no desktop (`>= 1080px`).
+     - Clique em `Mapa` ou `Gráficos` dispara `updateAllCharts()` e `scheduleChartResize()` para inicializar/redimensionar gráficos ECharts recém-revelados sem tamanho zero.
+  2. **Tabelas estreitas (`edit/src/index.html`, `edit/src/style.css`):**
+     - Adicionadas classes `.rounds-history-table` e `.shots-history-table`; em `@media (max-width: 480px)`, ocultadas as colunas secundárias (Rodadas mantém `Etapa/Rod.`, `Tiros`, `Aprov. %`, `Status`; Disparos mantém `#`, `Zona`, `Pts/Penal.`, `Split`), mantendo os dados completos no desktop e no PDF.
+  3. **Ajustes avançados recolhidos (`edit/src/index.html`, `edit/src/style.css`):**
+     - Mantidos visíveis no topo de Ajustes: `Perfil de Desempenho`, `Espelhar Câmera Horizontalmente` e `AUTO-CALIBRAR AMBIENTE (1s)` com a frase de ajuda `"Aponte para o alvo sem disparar e toque aqui."`.
+     - Recolhidos em `<details class="ajustes-advanced-details">` dentro de `.ajustes-col-left` (`#ajustes-advanced-camera`: FPS, Resolução) e `.ajustes-col-right` (`#ajustes-advanced-laser`: Brilho, Pureza, Subexposição, Adaptação Contínua/Dark Zone, IMU, Serial Plotter), preservando os contêineres e todos os IDs atuais.
+* **Como Testar:**
+  - `node --check edit/src/ballistics_echarts.js`
+  - `.venv/bin/pytest test/test_frontend_diagnostics.py -v` (63 passaram; apenas as 4 falhas pré-existentes dos IDs órfãos do IMU em `app.js`/`index.html`).
+  - `.venv/bin/python3 edit/tools/gerenciador_projeto.py all`
+
+
+---
+
+## [2026-12-17 10:25] - Plano 23 (Fase 3): Câmera, Alvo no Celular e Guarda de START
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluída, testada e sincronizada
+* **Motivo da Alteração:** Simplificar a jornada Câmera → Alvo no celular (tela de permissão direta, hierarquia de botões, cantos acesos individualmente, frases normais, ajuda após 8s, `<details>` de Opções e placar compacto no Alvo) e bloquear `START` sem alvo travado (Opção A).
+* **Modificações Realizadas:**
+  1. **Câmera (`edit/src/index.html`, `edit/src/style.css`, `edit/src/app.js`):**
+     - Tela de permissão atualizada para título `Conectar Câmera`, 3 passos curtos em linha (`.permission-steps`: `Escolha a lente`, `Aponte para o alvo`, `Aguarde travar`) e botão `Ativar Câmera`.
+     - Ordem no celular (`< 840px`): visor primeiro (`order: 1`), barra de zoom em 1 linha, botão principal `Iniciar Calibração ArUco` em largura total e linha de 3 botões secundários (`Manual 4 pontos`, `Trocar lente`, `Desligar`).
+     - Cantos `.guide-corner.detected` destacados individualmente em verde (`--accent-green`, `28×28px`), textos no visor suavizados (`X de 4 cantos encontrados`, `Segure firme… N%`) e destaque de borda estático (`.btn-hint-highlight`) em `Manual 4 pontos` após 8s de busca sem sucesso (`scheduleManualCalibrateHint()`).
+  2. **Alvo no celular (`edit/src/index.html`, `edit/src/style.css`, `edit/src/app.js`):**
+     - Adicionado aviso curto `#target-lock-notice` (`Alvo travado`) na chegada após `lockTargetWithCorners()`.
+     - Seletores de Modalidade, Perfil do Alvo, Zonas, Daltônico 1-4 e Reconhecer Área agrupados em `<details id="target-options-details">` (`Opções`, fechado no celular `< 840px` e aberto no tablet/desktop), mantendo `#exam-stage-bar`, `#exam-controls-row`, `#four-colors-banner` e `#exam-complete-banner` sempre visíveis fora do `<details>` quando ativos.
+     - Placar `.round-kpi-grid` compacto (`~56px`) e altura do canvas calculada em `dvh` (`calc(100dvh - 280px)` com reserva `vh`) no celular.
+  3. **Guarda de START sem alvo travado — Opção A (`edit/src/ballistics_echarts.js`, `edit/src/app.js`, `edit/src/style.css`, `test/test_frontend_diagnostics.py`):**
+     - Sem `is-target-locked`, `.master-start-btn.state-start` assume aparência neutra com borda tracejada.
+     - `startOrStopRound()` bloqueia início sem `checkTargetLocked()`, exibe `"Trave o alvo antes de iniciar"` (`#target-guard-notice` + `#diagnostics-panel`) e redireciona para `tab-camera`.
+     - Ajustados os testes de START em `test/test_frontend_diagnostics.py` para validar o bloqueio sem trava e simular `isTargetLocked` nos cenários de rodada válida.
+* **Como Testar:**
+  - `node --check edit/src/app.js && node --check edit/src/ballistics_echarts.js`
+  - `.venv/bin/pytest test/test_frontend_diagnostics.py -v` (63 passaram; apenas as 4 falhas pré-existentes dos IDs órfãos do IMU em `app.js`/`index.html`).
+  - `.venv/bin/python3 edit/tools/gerenciador_projeto.py all`
+
+
+---
+
+## [2026-12-17 10:32] - Plano 23 (Fase 5): Validação Final e Suíte `test_plano23_*`
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluída, testada e sincronizada
+* **Motivo da Alteração:** Consolidar a cobertura automatizada do Plano 23 (`test_plano23_*`), validar a suíte completa contra regressões e sincronizar `edit/src/` com `backup/src/`, `data/` e `android_app/www/`.
+* **Modificações Realizadas:**
+  1. **Suíte `test_plano23_*` (`test/test_frontend_diagnostics.py`):**
+     - `test_plano23_fase1_responsividade_dvh_e_faixas`: valida as faixas novas (`360px`, `840-1079px`, paisagem curta, `560px`, `pointer: coarse`) e as 5 originais, `dvh` + `vh` juntos, `safe-area-inset-*`, `viewport-fit=cover`, ausência de `display: none` em `#panel-camera` e toque `>= 44px`.
+     - `test_plano23_fase2_estados_body_status_e_telas_vazias`: valida `is-camera-on`, `is-target-locked`, `is-round-active`, `has-shots`, tradução de `updateStatusBadge()`, título no topo, indicadores nas abas, telas vazias e visibilidade do START.
+     - `test_plano23_fase3_camera_alvo_e_guarda_start`: valida tela de permissão, `<details>` Opções com itens de prova fora dele, cantos individuais + frases normais e bloqueio/redirecionamento de `startOrStopRound()` sem trava.
+     - `test_plano23_fase4_estatisticas_subtabs_e_ajustes_details`: valida `#stats-subtabs` chamando `scheduleChartResize()`, colunas ocultas em `<= 480px` e `<details>` dentro de `.ajustes-col-left` / `.ajustes-col-right`.
+  2. **Ajuste de compatibilidade (`edit/src/ballistics_echarts.js`):**
+     - Protegido `isStatsTabVisible()` (`typeof cls.contains === 'function'`) e `syncSessionShotsBodyState()` (verificação de `tab-estatisticas` antes de chamar `isStatsTabVisible()`) para evitar regressão em mocks mínimos da suíte `test_fase1_otimizacoes.py`.
+  3. **Documentação & Sincronização (`Regras/23_plano_responsividade_e_ux_intuitiva.md`, `backup/src/`, `data/`, `android_app/www/`):**
+     - Status do Plano 23 atualizado e arquivos sincronizados via `gerenciador_projeto.py all`.
+* **Como Testar:**
+  - `.venv/bin/pytest test/test_frontend_diagnostics.py -v` (67 passaram; apenas as 4 falhas pré-existentes dos IDs órfãos do IMU).
+  - `.venv/bin/pytest test/test_fase0_instrumentacao.py test/test_fase1_otimizacoes.py test/test_fase2_resolucao.py test/test_fase3_cameras.py test/test_fase4_watchdog.py test/test_fase5_laser_opt.py test/test_fase6_lifecycle.py test/test_fase7_consolidacao.py test/test_agrupamento.py test/test_aruco_universal.py test/test_backend_and_cadence.py test/test_cache_backend.py test/test_homografia.py test/test_performance_backend.py -q` (67 passaram; 2 microbenchmarks de `laser-worker.js` acima de 1.5/2.0 ms nesta CPU).
+  - `node --check` em todos os arquivos JS de `edit/src/` e `.venv/bin/python3 edit/tools/gerenciador_projeto.py all`.
+  - Conferência manual no DevTools nos viewports `360×740`, `390×844`, `844×390`, `768×1024`, `1024×768`, `1366×768`, `1920×1080`.
+
+
+---
+
+## [2026-12-17 10:54] - Plano 23 (Fase 6): Enxugamento Pós-Revisão do Usuário (§9)
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluída, testada e sincronizada
+* **Motivo da Alteração:** Atender aos 4 pontos levantados na revisão do usuário (§9 de `Regras/23_plano_responsividade_e_ux_intuitiva.md`): legibilidade do header no mobile sem cortes, remoção do cabeçalho redundante `Telemetria Balística`, remoção de `Espelhar Câmera` e remoção do bloco `Perfil de Desempenho` com métricas técnicas.
+* **Modificações Realizadas:**
+  1. **Header mobile curto e sem truncamento (`edit/src/index.html`, `edit/src/app.js`, `edit/src/style.css`):**
+     - Textos de status simplificados para `DESLIGADA`, `ENQUADRAR`, `PRONTO` e `EM RODADA`.
+     - Removidos os cortes rígidos (`max-width: 136px` / `96px`) de `.header-status` em `<= 480px` e `<= 360px` e ajustado `flex-wrap: nowrap` em `.header-telemetry`.
+  2. **Aba Estatísticas (`edit/src/index.html`):**
+     - Removido o bloco `.card-header-clean` (`Telemetria Balística` / `Tempo Real`) do topo de `#panel-stats`.
+  3. **Aba Ajustes (`edit/src/index.html`, `edit/src/app.js`):**
+     - Removida a opção `Espelhar Câmera Horizontalmente` (`#chk-flip`) da UI (mantendo `chkFlip = null` e `state.isFlipped = false` como padrão seguro).
+     - Removido o bloco `Perfil de Desempenho` (`#select-perf-profile` e `#perf-profile-status`) da UI, mantendo o perfil `auto` ativo silenciosamente em segundo plano.
+  4. **Testes (`test/test_frontend_diagnostics.py`, `test/test_fase6_lifecycle.py`):**
+     - Atualizados `test_plano23_fase2_estados_body_status_e_vazios`, `test_plano23_fase4_estatisticas_subtabs_e_ajustes_details` e `test_3_perfis_e_auto_seletor_10s_e_manifest`.
+     - Adicionado `test_plano23_fase6_revisao_usuario`.
+* **Como Testar:**
+  - `.venv/bin/pytest test/test_frontend_diagnostics.py test/test_fase6_lifecycle.py --tb=short -q` (73 passaram; apenas as 4 falhas pré-existentes de IMU).
+  - `.venv/bin/python edit/tools/gerenciador_projeto.py all`.
+
+
+---
+
+## [2026-12-17 11:57] - Plano 25: Proteção `/admin` (e Rotas Sensíveis) + Revalidação dos Testes de Backend de Usuários Conectados (1.000 e 10.000 Usuários)
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluída, testada e homologada
+* **Motivo da Alteração:** Proteger o servidor HTTPS contra tentativas indevidas de acesso a `/admin` (e demais rotas administrativas/sensíveis pela barra de endereço do navegador) e refazer/homologar os testes de backend de usuários conectados (concluindo as Etapas 3 e 4 do Plano 13).
+* **Modificações Realizadas:**
+  1. **Blindagem `/admin` e Segurança HTTP (`edit/tools/servidor_dev.py`):**
+     - Adicionada função `is_restricted_request_path()` com normalização (duplo `unquote` apenas quando há `%`, `lower`, segmentos, detecção de `..`, `\`, `\x00`) bloqueando `/admin`, `/admin/*`, `/wp-admin`, `/administrator`, `/phpmyadmin`, `/console`, `/debug`, dotfiles (`/.env`, `/.git`, `/.cert`, etc.) e diretórios internos (`/backup`, `/edit`, `/Regras`, `/test`).
+     - Adicionada classe `SecurityProbeGuard` (janela deslizante de `60s`, limite de `10` tentativas, bloqueio temporário de `300s` com `429 Too Many Requests` + `Retry-After`, teto de `4096` IPs e fast-path O(1) sem lock quando `_banned_count == 0`).
+     - Bloqueio aplicado em todos os métodos (`GET`, `HEAD`, `POST`, `PUT`, `DELETE`, `PATCH`, `OPTIONS`), com resposta `403 Forbidden` em HTML ou JSON conforme `Accept`, `X-Robots-Tag: noindex, nofollow`, `Cache-Control: no-cache, no-store, must-revalidate`, ocultação de versão (`Server: TARGETS_VIRTU`) e cabeçalhos de segurança pré-codificados em bloco `bytes` único (`_SECURITY_HEADERS_RAW`: `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: no-referrer`, `Permissions-Policy: camera=(self), microphone=(), geolocation=()`).
+  2. **Nova Suíte de Segurança e Usuários Conectados (`test/test_admin_security_and_users.py`):**
+     - Cobertura de bloqueio `/admin` e rotas sensíveis em todos os métodos HTTP, cabeçalhos de segurança, `SecurityProbeGuard` (403 → 429 + recuperação após TTL), presença simultânea de 40 usuários conectados via `POST /api/users/heartbeat` + `GET /api/users`, expiração por TTL e teto `MAX_ACTIVE_USERS_TRACKED`.
+  3. **Calibração e Reexecução dos Testes Locust (`test/locustfile.py`, `test/test_locust_backend.py`, `test/test_locust_10000_users.py`):**
+     - Pré-inicialização explícita dos 4 shards SQLite WAL (`SessionStore.initialize_shards`) antes do `spawn` dos 6 processos workers HTTPS.
+     - Calibração do pool keep-alive (`LOCUST_POOL_CONCURRENCY=128`, `LOCUST_STAGE_DURATION=8.0`) evitando tempestade de handshakes TLS.
+  4. **Documentação (`Regras/25_plano_seguranca_admin_e_testes_usuarios_conectados.md`, `Regras/13_plano_correcao_locust_sandbox_e_sqlite_wal.md`):**
+     - Plano 25 documentado com resultados empíricos e Etapas 3 e 4 do Plano 13 marcadas como concluídas.
+* **Como Testar:**
+  - `.venv/bin/pytest test/test_admin_security_and_users.py test/test_backend_and_cadence.py test/test_cache_backend.py test/test_performance_backend.py -v` (`30 passed, 55 subtests passed`).
+  - `.venv/bin/pytest test/test_locust_backend.py -s -v` (`2 passed`: 38.659 reqs, 1.179,1 req/s médios, pico 2.008,4 req/s, P50=11,0ms, P95=760,0ms, 0 erros).
+  - `.venv/bin/pytest test/test_locust_10000_users.py -s -v` (`1 passed`: 62.905 reqs até 10.000 usuários, 1.388,7 req/s médios, pico 2.372,0 req/s, P50=290,0ms, 0 erros).

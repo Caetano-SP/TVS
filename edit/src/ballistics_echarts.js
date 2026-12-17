@@ -1270,8 +1270,67 @@
     };
   }
 
+  let lastSyncedSessionShotCount = -1;
+
+  function getSessionShotCount() {
+    let count = analyticsState.currentShots.length;
+    for (let i = 0; i < analyticsState.roundsHistory.length; i++) {
+      const r = analyticsState.roundsHistory[i];
+      if (r && r.roundNumber !== analyticsState.roundNumber) {
+        count += Number(r.shotCount) || (Array.isArray(r.shots) ? r.shots.length : 0);
+      }
+    }
+    return count;
+  }
+
+  function syncSessionShotsBodyState() {
+    if (typeof document === 'undefined') return;
+    const total = getSessionShotCount();
+    const hasShots = total > 0;
+    const bodyCls = document.body && document.body.classList;
+    const hadShots = bodyCls && typeof bodyCls.contains === 'function'
+      ? bodyCls.contains('has-shots')
+      : false;
+    if (bodyCls && typeof bodyCls.toggle === 'function') {
+      bodyCls.toggle('has-shots', hasShots);
+    }
+    if (total !== lastSyncedSessionShotCount) {
+      lastSyncedSessionShotCount = total;
+      if (typeof document.querySelectorAll === 'function') {
+        const label = total > 99 ? '99+' : String(total);
+        document.querySelectorAll('[data-stats-count]').forEach((el) => {
+          if (el.textContent !== label) el.textContent = label;
+        });
+      }
+    }
+    if (!hadShots && hasShots && bodyCls && typeof bodyCls.contains === 'function' && bodyCls.contains('tab-estatisticas') && isStatsTabVisible()) {
+      scheduleChartResize();
+    }
+  }
+
   function atualizarBotaoStart(roundState) {
     if (typeof document === 'undefined') return;
+    const active = roundState === 'preparing' || roundState === 'running';
+    const bodyCls = document.body && document.body.classList;
+    const wasActive = bodyCls && typeof bodyCls.contains === 'function'
+      ? bodyCls.contains('is-round-active')
+      : false;
+    if (bodyCls && typeof bodyCls.toggle === 'function') {
+      bodyCls.toggle('is-round-active', active);
+    }
+    if (wasActive !== active && typeof window !== 'undefined' && typeof window.updateStatusBadge === 'function') {
+      if (active) {
+        window.updateStatusBadge(true, 'EM RODADA');
+      } else if (bodyCls && typeof bodyCls.contains === 'function') {
+        if (bodyCls.contains('is-target-locked')) {
+          window.updateStatusBadge(true, 'ALVO TRAVADO');
+        } else if (bodyCls.contains('is-camera-on')) {
+          window.updateStatusBadge(true, 'CAMERA ATIVA');
+        } else {
+          window.updateStatusBadge(false, 'AGUARDANDO');
+        }
+      }
+    }
     const btnMaster = document.getElementById('btn-master-start');
     if (!btnMaster) return;
     btnMaster.classList.remove('state-start', 'state-prepare', 'state-stop');
@@ -1479,8 +1538,73 @@
     }
   }
 
+  let chronoElCache = null;
+  let lastChronoText = '';
+  let lastChronoDanger = null;
+  let kpisDirty = false;
+  let kpisRafId = null;
+
+  function getChronoElCached() {
+    if (typeof document === 'undefined') return null;
+    if (!chronoElCache || (chronoElCache.isConnected === false)) {
+      chronoElCache = document.getElementById('round-chrono');
+    }
+    return chronoElCache;
+  }
+
+  function updateChronoOnlyUI() {
+    if (typeof document === 'undefined') return;
+    const chronoEl = getChronoElCached();
+    if (!chronoEl) return;
+
+    const exam = analyticsState.exam;
+    const stage = getCurrentExamStage();
+    const isCountdown = !!(stage && exam.parTimeSec && exam.parTimeSec > 0);
+    let displayTime;
+    if (isCountdown) {
+      displayTime = exam.remainingSeconds !== null ? exam.remainingSeconds : exam.parTimeSec;
+    } else if (analyticsState.roundState === 'running' || analyticsState.currentShots.length === 0) {
+      displayTime = analyticsState.elapsedSeconds;
+    } else {
+      const last = analyticsState.currentShots[analyticsState.currentShots.length - 1];
+      const t = last && Number(last.totalTime);
+      displayTime = Number.isFinite(t) && t > 0 ? t : analyticsState.elapsedSeconds;
+    }
+
+    const nextText = formatChrono(displayTime);
+    if (nextText !== lastChronoText) {
+      chronoEl.textContent = nextText;
+      lastChronoText = nextText;
+    }
+
+    const isDangerTime = isCountdown && analyticsState.roundState === 'running' && (displayTime <= 2.0 || exam.overtimeTriggered);
+    if (isDangerTime !== lastChronoDanger) {
+      chronoEl.classList.toggle('is-danger', isDangerTime);
+      lastChronoDanger = isDangerTime;
+    }
+  }
+
+  function scheduleRoundKpisUpdate() {
+    if (typeof document === 'undefined') return;
+    kpisDirty = true;
+    if (typeof requestAnimationFrame !== 'function') {
+      kpisDirty = false;
+      updateRoundKpisUI();
+      return;
+    }
+    if (kpisRafId !== null) return;
+    kpisRafId = requestAnimationFrame(() => {
+      kpisRafId = null;
+      if (kpisDirty) {
+        kpisDirty = false;
+        updateRoundKpisUI();
+      }
+    });
+  }
+
   function updateRoundKpisUI() {
     if (typeof document === 'undefined') return;
+    kpisDirty = false;
     const summary = computeRoundSummary(analyticsState.currentShots, analyticsState.elapsedSeconds);
     const exam = analyticsState.exam;
     const stage = getCurrentExamStage();
@@ -1496,11 +1620,18 @@
       if (el) el.innerText = text;
     };
 
-    const chronoEl = document.getElementById('round-chrono');
+    const chronoEl = getChronoElCached();
     if (chronoEl) {
-      chronoEl.innerText = formatChrono(displayTime);
+      const nextText = formatChrono(displayTime);
+      if (nextText !== lastChronoText) {
+        chronoEl.textContent = nextText;
+        lastChronoText = nextText;
+      }
       const isDangerTime = isCountdown && analyticsState.roundState === 'running' && (displayTime <= 2.0 || exam.overtimeTriggered);
-      chronoEl.classList.toggle('is-danger', isDangerTime);
+      if (isDangerTime !== lastChronoDanger) {
+        chronoEl.classList.toggle('is-danger', isDangerTime);
+        lastChronoDanger = isDangerTime;
+      }
     }
     setEl('round-chrono-label', isCountdown ? 'Tempo Restante' : 'Tempo da Série');
     const chronoSub = document.getElementById('round-chrono-sub');
@@ -1611,11 +1742,19 @@
     if (exam.seriesTimerActive && exam.seriesStartTimeMs > 0) {
       const seriesElapsed = Math.max(0, (now - exam.seriesStartTimeMs) / 1000);
       analyticsState.elapsedSeconds = exam.seriesElapsedAccumSec + seriesElapsed;
-      checkParTimeExpiration(now);
+      if (checkParTimeExpiration(now)) {
+        scheduleRoundKpisUpdate();
+      }
     } else if (!exam.parTimeSec) {
       analyticsState.elapsedSeconds = Math.max(0, (now - analyticsState.roundStartTimeMs) / 1000);
     }
-    updateRoundKpisUI();
+    const tUi0 = typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : now;
+    updateChronoOnlyUI();
+    const chronoUiMs = Math.max(0, (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now()) - tUi0);
+    analyticsState.lastChronoUiMs = chronoUiMs;
+    if (typeof window !== 'undefined' && typeof window.recordPerfMetric === 'function') {
+      window.recordPerfMetric('chronoUiMs', chronoUiMs);
+    }
     analyticsState.chronoRafId = requestAnimationFrame(tickChrono);
   }
 
@@ -1852,7 +1991,7 @@
     }
     analyticsState.exam.seriesTimerActive = false;
     analyticsState.roundState = 'stopped';
-    updateRoundKpisUI();
+    scheduleRoundKpisUpdate();
     updateAllCharts();
   }
 
@@ -1868,7 +2007,7 @@
     analyticsState.elapsedSeconds = Math.max(analyticsState.elapsedSeconds, exam.seriesElapsedAccumSec);
 
     if (analyticsState.roundState !== 'running') {
-      updateRoundKpisUI();
+      scheduleRoundKpisUpdate();
       return true;
     }
 
@@ -2518,6 +2657,16 @@
     return true;
   }
 
+  function checkTargetLocked() {
+    if (typeof analyticsState.callbacks.isTargetLocked === 'function') {
+      return Boolean(analyticsState.callbacks.isTargetLocked());
+    }
+    if (typeof document !== 'undefined' && document.body && document.body.classList && typeof document.body.classList.contains === 'function') {
+      return document.body.classList.contains('is-target-locked');
+    }
+    return false;
+  }
+
   function startOrStopRound() {
     if (analyticsState.exam.disqualified) {
       updateRoundKpisUI();
@@ -2538,6 +2687,21 @@
     if (analyticsState.roundState === 'running') {
       stopCurrentRound();
       return;
+    }
+
+    if (!checkTargetLocked()) {
+      if (typeof analyticsState.callbacks.onStartBlockedNoTarget === 'function') {
+        analyticsState.callbacks.onStartBlockedNoTarget('Trave o alvo antes de iniciar');
+      } else {
+        if (typeof document !== 'undefined') {
+          const diag = document.getElementById('diagnostics-panel');
+          if (diag) diag.textContent = 'Trave o alvo antes de iniciar';
+        }
+        if (typeof window !== 'undefined' && typeof window.switchTab === 'function') {
+          window.switchTab('tab-camera');
+        }
+      }
+      return false;
     }
 
     const exam = analyticsState.exam;
@@ -2694,6 +2858,7 @@
       const snapshot = saveRoundSnapshot();
       sendRoundToBackend(snapshot);
     }
+    syncSessionShotsBodyState();
     updateRoundKpisUI();
     updateAllCharts();
     renderRoundsHistoryTable();
@@ -2933,7 +3098,8 @@
     }
 
     persistRounds();
-    updateRoundKpisUI();
+    syncSessionShotsBodyState();
+    scheduleRoundKpisUpdate();
     updateAllCharts();
     renderRoundsHistoryTable();
   }
@@ -2987,7 +3153,9 @@
     if (typeof analyticsState.callbacks.onClearShots === 'function') {
       analyticsState.callbacks.onClearShots();
     }
-    updateRoundKpisUI();
+    atualizarBotaoStart(analyticsState.roundState);
+    syncSessionShotsBodyState();
+    scheduleRoundKpisUpdate();
     updateAllCharts();
     renderRoundsHistoryTable();
   }
@@ -3101,7 +3269,9 @@
     analyticsState.currentShots = allCurrentShots;
     analyticsState.elapsedSeconds = Math.max(analyticsState.elapsedSeconds, shotObj.totalTime);
 
-    updateRoundKpisUI();
+    atualizarBotaoStart(analyticsState.roundState);
+    syncSessionShotsBodyState();
+    scheduleRoundKpisUpdate();
     updateAllCharts();
     if (routineCompleted) {
       if (getCurrentExamStage()) {
@@ -3131,7 +3301,8 @@
       analyticsState.fourColors.shotInSeries = Math.max(0, analyticsState.fourColors.shotInSeries - actualRemove);
     }
     analyticsState.exam.seriesShotsCount = Math.max(0, analyticsState.exam.seriesShotsCount - actualRemove);
-    updateRoundKpisUI();
+    syncSessionShotsBodyState();
+    scheduleRoundKpisUpdate();
     updateAllCharts();
     return removed;
   }
@@ -3151,7 +3322,8 @@
       }
       return s;
     });
-    updateRoundKpisUI();
+    syncSessionShotsBodyState();
+    scheduleRoundKpisUpdate();
     updateAllCharts();
     renderRoundsHistoryTable();
   }
@@ -3810,9 +3982,12 @@
     if (typeof document === 'undefined') return false;
     const statsPanel = document.getElementById('panel-stats');
     if (!statsPanel) return true;
-    if (statsPanel.classList && statsPanel.classList.contains('is-hidden-module')) return false;
-    if (statsPanel.classList && !statsPanel.classList.contains('active-tab')) {
-      return typeof document.querySelector === 'function' ? !document.querySelector('.tab-card.active-tab') : true;
+    const cls = statsPanel.classList;
+    if (cls && typeof cls.contains === 'function') {
+      if (cls.contains('is-hidden-module')) return false;
+      if (!cls.contains('active-tab')) {
+        return typeof document.querySelector === 'function' ? !document.querySelector('.tab-card.active-tab') : true;
+      }
     }
     return true;
   }
@@ -4079,6 +4254,34 @@
       });
     }
 
+    const statsSubtabs = document.getElementById('stats-subtabs');
+    const statsGridEl = document.getElementById('stats-desktop-grid');
+    if (statsSubtabs && statsGridEl) {
+      statsSubtabs.addEventListener('click', (e) => {
+        const btn = e.target && e.target.closest ? e.target.closest('.stats-subtab-btn[data-stats-section]') : null;
+        if (!btn) return;
+        const section = btn.getAttribute('data-stats-section');
+        if (!section) return;
+        statsGridEl.setAttribute('data-stats-section', section);
+        statsSubtabs.querySelectorAll('.stats-subtab-btn[data-stats-section]').forEach((item) => {
+          const isSelected = item === btn;
+          item.classList.toggle('active', isSelected);
+          item.setAttribute('aria-selected', String(isSelected));
+        });
+        if (section === 'mapa' || section === 'graficos') {
+          if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => {
+              updateAllCharts();
+              scheduleChartResize();
+            });
+          } else {
+            updateAllCharts();
+            scheduleChartResize();
+          }
+        }
+      });
+    }
+
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('resize', scheduleChartResize);
     }
@@ -4093,6 +4296,8 @@
 
     updateRecognitionBadgeUI();
     updateFourColorsBannerUI();
+    syncSessionShotsBodyState();
+    atualizarBotaoStart(analyticsState.roundState);
     updateRoundKpisUI();
     renderRoundsHistoryTable();
     updateAllCharts();

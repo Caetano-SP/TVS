@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-14T11:24:40",
+  "generated_at": "2026-12-17T10:53:42",
   "plan": "Regras/11_plano_diagnostico_e_melhoria_frontend.md",
   "sections": {
     "1_regras_visuais": {
       "border_radius_acima_16px": [],
       "svg_stroke": {
-        "svgs": 20,
+        "svgs": 22,
         "finos": []
       },
       "sombras": {
@@ -20,8 +20,8 @@
       "tipografia_inter": []
     },
     "2_integridade_dom": {
-      "ids_no_dom": 144,
-      "ids_referenciados_js": 132,
+      "ids_no_dom": 154,
+      "ids_referenciados_js": 138,
       "ids_orfaos": [
         "imu-gyro-val",
         "imu-orient-val",
@@ -82,11 +82,11 @@
       "warpTargetView_600x800": {
         "projectPoint_chamadas": 0,
         "objetos_efemeros_estimados": 0,
-        "mediana_ms": 125.28,
-        "min_ms": 122.81,
-        "max_ms": 130.5,
-        "referencia_inline_zero_gc_ms": 9.62,
-        "ganho_estimado_pct": 92.3,
+        "mediana_ms": 235.62,
+        "min_ms": 226.52,
+        "max_ms": 250.92,
+        "referencia_inline_zero_gc_ms": 15.62,
+        "ganho_estimado_pct": 93.4,
         "divergencia_bytes_inline_vs_atual": 0
       },
       "ciclo_de_vida_rodadas": {
@@ -152,10 +152,6 @@
           }
         ],
         "noThrashing": true
-      },
-      "leituras_buffers_reciclados": {
-        "recycledArucoBuffer": 2,
-        "recycledLaserBuffer": 1
       }
     },
     "5_contrato_backend": {
@@ -165,7 +161,7 @@
       },
       "post_api_sessions": {
         "status": 202,
-        "latencia_ms": 9.78,
+        "latencia_ms": 17.28,
         "bytes": 625,
         "target": "OLIMPICO_360",
         "shot_count": 4

@@ -106,5 +106,5 @@ flowchart TD
 | :---: | :--- | :--- | :---: |
 | **1** | **Etapa 1** | `edit/tools/servidor_dev.py` (Pré-inicialização dos shards WAL + Retry com backoff no DDL + `busy_timeout=10000`) | `[x] Concluída` |
 | **2** | **Etapa 2** | `edit/tools/servidor_dev.py` (Conexões SQLite Read-Only persistentes em `threading.local` + coalescência de cache em `GET /api/sessions`) | `[x] Concluída` |
-| **3** | **Etapa 3** | `test/locustfile.py`, `test/test_locust_backend.py`, `test/test_locust_10000_users.py` (Desobstrução do `HTTPClientPool` e boot dos shards) | `[ ] Aguardando confirmação` |
-| **4** | **Etapa 4** | Execução e homologação das suítes Locust, atualização de `test/output/` e registro em `Regras/historico_alteracoes.md` | `[ ] Aguardando confirmação` |
+| **3** | **Etapa 3** | `test/locustfile.py`, `test/test_locust_backend.py`, `test/test_locust_10000_users.py` (Calibração do `HTTPClientPool` e pré-inicialização dos shards WAL) | `[x] Concluída` |
+| **4** | **Etapa 4** | Execução e homologação das suítes Locust (1.000u e 10.000u), atualização de `test/output/` e registro em `Regras/historico_alteracoes.md` | `[x] Concluída` |

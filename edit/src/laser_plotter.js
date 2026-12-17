@@ -47,6 +47,139 @@
 
       this.lastEvent = null;
       this.onLastEventUpdate = null;
+      this.diagnosticsProvider = null;
+      this.minDrawIntervalMs = 75;
+      this._lastDrawAt = 0;
+      this._drawTimerId = null;
+      this._lastEventScratch = {
+        timestamp: 0,
+        r: 0,
+        deltaR: 0,
+        deltaG: 0,
+        pureza: 0,
+        limiar: 0,
+        baselineState: "TRACKING",
+        eventType: "",
+        eventReason: ""
+      };
+      this._frameScratch = {
+        timestamp: 0,
+        r: 0,
+        deltaR: 0,
+        deltaG: 0,
+        pureza: 0,
+        limiar: 0,
+        baselineState: "TRACKING",
+        eventType: "",
+        eventReason: ""
+      };
+      this._resetEventCounters();
+    }
+
+    _resetEventCounters() {
+      this.firstEventTs = null;
+      this.lastEventTs = null;
+      this.eventCounts = {
+        hits: 0,
+        blocks: {
+          SHIFT: 0,
+          PROP: 0,
+          CONT: 0,
+          DARK_1PX: 0,
+          IMU: 0,
+          REANCHOR: 0,
+          COOL: 0,
+          BURST_GUARD: 0,
+          OPTICAL_DRIFT: 0,
+          OTHER: 0
+        }
+      };
+    }
+
+    _recordEventCount(eventType, reason, tsMs) {
+      const ts = Number(tsMs);
+      if (Number.isFinite(ts) && ts > 0) {
+        if (this.firstEventTs === null || ts < this.firstEventTs) this.firstEventTs = ts;
+        if (this.lastEventTs === null || ts > this.lastEventTs) this.lastEventTs = ts;
+      }
+      if (!eventType) return;
+      if (eventType === "HIT") {
+        this.eventCounts.hits++;
+        return;
+      }
+      const raw = String(reason || "OTHER").toUpperCase();
+      const key = raw === "COOLDOWN" ? "COOL" : raw;
+      if (Object.prototype.hasOwnProperty.call(this.eventCounts.blocks, key)) {
+        this.eventCounts.blocks[key]++;
+      } else {
+        this.eventCounts.blocks.OTHER++;
+      }
+    }
+
+    setDiagnosticsProvider(fn) {
+      this.diagnosticsProvider = typeof fn === "function" ? fn : null;
+    }
+
+    setDrawHz(hz) {
+      const n = Number(hz);
+      if (Number.isFinite(n) && n > 0) {
+        this.minDrawIntervalMs = Math.max(16, Math.round(1000 / n));
+      }
+      return this.minDrawIntervalMs;
+    }
+
+    getEventRatesSummary() {
+      const elapsedMs = (this.firstEventTs !== null && this.lastEventTs !== null && this.lastEventTs > this.firstEventTs)
+        ? (this.lastEventTs - this.firstEventTs)
+        : 0;
+      const durationSec = +(elapsedMs / 1000).toFixed(2);
+      const minutes = elapsedMs / 60000;
+      const toPerMin = (cnt) => (minutes >= (1 / 60) ? +(cnt / minutes).toFixed(2) : 0);
+      const blocks = { ...this.eventCounts.blocks };
+      const blocksPerMin = {};
+      const keys = Object.keys(blocks);
+      for (let i = 0; i < keys.length; i++) {
+        blocksPerMin[keys[i]] = toPerMin(blocks[keys[i]]);
+      }
+      return {
+        durationSec,
+        hits: this.eventCounts.hits,
+        hitsPerMin: toPerMin(this.eventCounts.hits),
+        blocks,
+        blocksPerMin
+      };
+    }
+
+    getDiagnosticsSnapshot() {
+      let ext = null;
+      if (typeof this.diagnosticsProvider === "function") {
+        try {
+          ext = this.diagnosticsProvider();
+        } catch (_) {
+          ext = null;
+        }
+      }
+      const fallbackEvents = this.getEventRatesSummary();
+      if (!ext || typeof ext !== "object") {
+        return {
+          camera: null,
+          fps: null,
+          frameBudget: null,
+          videoFrames: null,
+          events: fallbackEvents,
+          watchdog: null,
+          perfFlags: null
+        };
+      }
+      return {
+        camera: ext.camera || null,
+        fps: ext.fps || null,
+        frameBudget: ext.frameBudget || null,
+        videoFrames: ext.videoFrames || null,
+        events: ext.events || fallbackEvents,
+        watchdog: ext.watchdog || null,
+        perfFlags: ext.perfFlags || null
+      };
     }
 
     setCanvas(canvasEl) {
@@ -54,18 +187,18 @@
       this.ctx = this.canvas && typeof this.canvas.getContext === "function"
         ? this.canvas.getContext("2d")
         : null;
-      this.scheduleDraw();
+      this.scheduleDraw(true);
     }
 
     setFrozen(frozen) {
       this.isFrozen = Boolean(frozen);
-      this.scheduleDraw();
+      this.scheduleDraw(true);
     }
 
     setSeriesEnabled(key, enabled) {
       if (!Object.prototype.hasOwnProperty.call(this.seriesEnabled, key)) return;
       this.seriesEnabled[key] = Boolean(enabled);
-      this.scheduleDraw();
+      this.scheduleDraw(true);
     }
 
     clear() {
@@ -75,10 +208,11 @@
       this.eventTypeBuf.fill("");
       this.eventReasonBuf.fill("");
       this.baselineBuf.fill("TRACKING");
+      this._resetEventCounters();
       if (typeof this.onLastEventUpdate === "function") {
         this.onLastEventUpdate(null);
       }
-      this.scheduleDraw();
+      this.scheduleDraw(true);
     }
 
     pushTelemetry(sample, nowMs) {
@@ -111,42 +245,50 @@
       this.eventTypeBuf[idx] = eventType;
       this.eventReasonBuf[idx] = eventReason;
       this.baselineBuf[idx] = baselineState;
+      this._recordEventCount(eventType, eventReason, this.timeBuf[idx]);
 
       this.head = (idx + 1) % this.capacity;
       if (this.count < this.capacity) {
         this.count++;
       }
 
-      const snapshot = {
-        timestamp: this.timeBuf[idx],
-        r,
-        deltaR,
-        deltaG,
-        pureza,
-        limiar,
-        baselineState,
-        eventType,
-        eventReason
-      };
+      const snap = this._frameScratch;
+      snap.timestamp = this.timeBuf[idx];
+      snap.r = r;
+      snap.deltaR = deltaR;
+      snap.deltaG = deltaG;
+      snap.pureza = pureza;
+      snap.limiar = limiar;
+      snap.baselineState = baselineState;
+      snap.eventType = eventType;
+      snap.eventReason = eventReason;
+
+      const le = this._lastEventScratch;
       if (eventType || !this.lastEvent) {
-        this.lastEvent = snapshot;
+        le.timestamp = snap.timestamp;
+        le.r = r;
+        le.deltaR = deltaR;
+        le.deltaG = deltaG;
+        le.pureza = pureza;
+        le.limiar = limiar;
+        le.baselineState = baselineState;
+        le.eventType = eventType;
+        le.eventReason = eventReason;
+        this.lastEvent = le;
       } else {
-        // Mantem o ultimo evento relevante visivel enquanto atualiza valores correntes se desejar
-        this.lastEvent = {
-          ...this.lastEvent,
-          r,
-          deltaR,
-          deltaG,
-          pureza,
-          limiar,
-          baselineState
-        };
+        // Mantem o ultimo evento relevante visivel enquanto atualiza valores correntes sem alocar objeto novo
+        le.r = r;
+        le.deltaR = deltaR;
+        le.deltaG = deltaG;
+        le.pureza = pureza;
+        le.limiar = limiar;
+        le.baselineState = baselineState;
       }
       if (typeof this.onLastEventUpdate === "function") {
-        this.onLastEventUpdate(this.lastEvent, snapshot);
+        this.onLastEventUpdate(this.lastEvent, snap);
       }
 
-      this.scheduleDraw();
+      this.scheduleDraw(false);
       return true;
     }
 
@@ -164,21 +306,22 @@
           this.eventTypeBuf[lastIdx] = cleanType;
           this.eventReasonBuf[lastIdx] = cleanReason;
           if (nextBaseline) this.baselineBuf[lastIdx] = nextBaseline;
-          this.lastEvent = {
-            timestamp: Number(nowMs) || this.timeBuf[lastIdx],
-            r: this.rBuf[lastIdx],
-            deltaR: this.deltaRBuf[lastIdx],
-            deltaG: this.deltaGBuf[lastIdx],
-            pureza: this.purezaBuf[lastIdx],
-            limiar: this.limiarBuf[lastIdx],
-            baselineState: this.baselineBuf[lastIdx],
-            eventType: cleanType,
-            eventReason: cleanReason
-          };
+          this._recordEventCount(cleanType, cleanReason, Number(nowMs) || this.timeBuf[lastIdx]);
+          const le = this._lastEventScratch;
+          le.timestamp = Number(nowMs) || this.timeBuf[lastIdx];
+          le.r = this.rBuf[lastIdx];
+          le.deltaR = this.deltaRBuf[lastIdx];
+          le.deltaG = this.deltaGBuf[lastIdx];
+          le.pureza = this.purezaBuf[lastIdx];
+          le.limiar = this.limiarBuf[lastIdx];
+          le.baselineState = this.baselineBuf[lastIdx];
+          le.eventType = cleanType;
+          le.eventReason = cleanReason;
+          this.lastEvent = le;
           if (typeof this.onLastEventUpdate === "function") {
             this.onLastEventUpdate(this.lastEvent, this.lastEvent);
           }
-          this.scheduleDraw();
+          this.scheduleDraw(false);
           return true;
         }
         return this.pushTelemetry({
@@ -240,6 +383,50 @@
           f.eventReason || ""
         ].join(","));
       }
+      const diag = this.getDiagnosticsSnapshot();
+      lines.push("# --- DIAGNOSTICO FASE 0 ---");
+      if (diag.camera) {
+        const c = diag.camera;
+        const aeLabel = c.aeLock === "LOCKED" ? "AE:LOCKED" : "AE:AUTO";
+        lines.push(
+          `# camera,width=${c.width || 0},height=${c.height || 0},canvas=${c.canvasWidth || 0}x${c.canvasHeight || 0},` +
+          `frameRate=${c.frameRate || 0},exposureMode=${c.exposureMode || "unknown"},` +
+          `whiteBalanceMode=${c.whiteBalanceMode || "unknown"},focusMode=${c.focusMode || "unknown"},` +
+          `resizeMode=${c.resizeMode || "unknown"},aeLock=${aeLabel}`
+        );
+      }
+      if (diag.fps) {
+        lines.push(`# fps,current=${diag.fps.current || 0},target=${diag.fps.target || 0},hardware=${diag.fps.hardware || 0}`);
+      }
+      if (diag.frameBudget) {
+        lines.push("# frame_budget_ms,metric,last,avg,ema,p95,max,samples");
+        const metricKeys = Object.keys(diag.frameBudget);
+        for (let i = 0; i < metricKeys.length; i++) {
+          const mk = metricKeys[i];
+          const m = diag.frameBudget[mk];
+          if (m) {
+            lines.push(`# frame_budget_ms,${mk},${m.last},${m.avg},${m.ema},${m.p95},${m.max},${m.samples}`);
+          }
+        }
+      }
+      if (diag.videoFrames) {
+        const vf = diag.videoFrames;
+        lines.push(`# video_frames,presented=${vf.presented || 0},dropped=${vf.dropped || 0},dropPct=${vf.dropPct || 0}`);
+      }
+      if (diag.events) {
+        const ev = diag.events;
+        const b = ev.blocks || {};
+        const bpm = ev.blocksPerMin || {};
+        const blkKeys = ["SHIFT", "PROP", "CONT", "DARK_1PX", "IMU", "REANCHOR", "COOL", "BURST_GUARD", "OPTICAL_DRIFT"];
+        const blkParts = blkKeys.map(k => `BLK:${k}=${b[k] || 0},BLK:${k}_per_min=${bpm[k] || 0}`);
+        lines.push(
+          `# events_summary,duration_s=${ev.durationSec || 0},HIT=${ev.hits || 0},HIT_per_min=${ev.hitsPerMin || 0},` +
+          blkParts.join(",")
+        );
+      }
+      if (diag.perfFlags) {
+        lines.push(`# perf_flags,${JSON.stringify(diag.perfFlags)}`);
+      }
       return lines.join("\n");
     }
 
@@ -249,16 +436,44 @@
         capacity: this.capacity,
         frameCount: this.count,
         seriesEnabled: { ...this.seriesEnabled },
-        lastEvent: this.lastEvent,
+        lastEvent: this.lastEvent ? { ...this.lastEvent } : null,
+        diagnostics: this.getDiagnosticsSnapshot(),
         frames: this.getFramesChronological()
       }, null, 2);
     }
 
-    scheduleDraw() {
+    _nowMs() {
+      return typeof performance !== "undefined" && typeof performance.now === "function"
+        ? performance.now()
+        : Date.now();
+    }
+
+    scheduleDraw(immediate = false) {
       if (!this.ctx || !this.canvas) return;
+      const now = this._nowMs();
+      const elapsed = now - this._lastDrawAt;
+
       if (typeof requestAnimationFrame !== "function") {
-        this.draw();
+        if (immediate || elapsed >= this.minDrawIntervalMs || this._lastDrawAt === 0) {
+          this.draw();
+        }
         return;
+      }
+
+      if (!immediate && elapsed < this.minDrawIntervalMs) {
+        if (!this._drawTimerId && typeof setTimeout === "function") {
+          const waitMs = Math.max(4, Math.ceil(this.minDrawIntervalMs - elapsed));
+          this._drawTimerId = setTimeout(() => {
+            this._drawTimerId = null;
+            this.scheduleDraw(true);
+          }, waitMs);
+        }
+        return;
+      }
+
+      if (this._drawTimerId && typeof clearTimeout === "function") {
+        clearTimeout(this._drawTimerId);
+        this._drawTimerId = null;
       }
       if (this.rafPending) return;
       this.rafPending = true;
@@ -281,8 +496,9 @@
       const ctx = this.ctx;
       const canvas = this.canvas;
       if (!ctx || !canvas) return;
+      this._lastDrawAt = this._nowMs();
 
-      const dpr = (typeof window !== "undefined" && window.devicePixelRatio) ? Math.min(2, window.devicePixelRatio) : 1;
+      const dpr = (typeof window !== "undefined" && window.devicePixelRatio) ? Math.min(1.5, window.devicePixelRatio) : 1;
       const cssW = canvas.clientWidth || canvas.width || 640;
       const cssH = canvas.clientHeight || canvas.height || 260;
       const targetW = Math.round(cssW * dpr);
@@ -371,29 +587,62 @@
         return;
       }
 
-      // Marcadores verticais HIT / BLOCKED
+      // Marcadores verticais agrupados em 2 passes (BLK em 1 path + HIT em 1 path)
+      let hasEvents = false;
+      ctx.save();
+      ctx.strokeStyle = "rgba(246, 107, 121, 0.72)";
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      let blkCount = 0;
       for (let i = 0; i < this.count; i++) {
         const idx = (start + i) % this.capacity;
         const evType = this.eventTypeBuf[idx];
         if (!evType) continue;
-        const x = padL + xOffset + i * stepX;
-        const isHit = evType === "HIT";
-        ctx.save();
-        ctx.strokeStyle = isHit ? "rgba(111, 198, 102, 0.9)" : "rgba(246, 107, 121, 0.72)";
-        ctx.lineWidth = isHit ? 1.8 : 1.2;
-        ctx.setLineDash(isHit ? [] : [3, 3]);
-        ctx.beginPath();
-        ctx.moveTo(x, padT);
-        ctx.lineTo(x, padT + plotH);
-        ctx.stroke();
+        hasEvents = true;
+        if (evType !== "HIT") {
+          const x = padL + xOffset + i * stepX;
+          ctx.moveTo(x, padT);
+          ctx.lineTo(x, padT + plotH);
+          blkCount++;
+        }
+      }
+      if (blkCount > 0) ctx.stroke();
+      ctx.restore();
 
-        const tag = `${isHit ? "HIT" : "BLK"}:${this.eventReasonBuf[idx] || ""}`;
+      if (hasEvents) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(111, 198, 102, 0.9)";
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        let hitCountDraw = 0;
+        for (let i = 0; i < this.count; i++) {
+          const idx = (start + i) % this.capacity;
+          if (this.eventTypeBuf[idx] === "HIT") {
+            const x = padL + xOffset + i * stepX;
+            ctx.moveTo(x, padT);
+            ctx.lineTo(x, padT + plotH);
+            hitCountDraw++;
+          }
+        }
+        if (hitCountDraw > 0) ctx.stroke();
+        ctx.restore();
+
+        ctx.save();
         ctx.font = "bold 9px monospace";
         ctx.textAlign = "left";
         ctx.textBaseline = "top";
-        ctx.fillStyle = isHit ? "#6FC666" : "#F66B79";
-        const labelX = Math.min(padL + plotW - 58, x + 3);
-        ctx.fillText(tag, labelX, padT + 2);
+        for (let i = 0; i < this.count; i++) {
+          const idx = (start + i) % this.capacity;
+          const evType = this.eventTypeBuf[idx];
+          if (!evType) continue;
+          const x = padL + xOffset + i * stepX;
+          const isHit = evType === "HIT";
+          const tag = `${isHit ? "HIT" : "BLK"}:${this.eventReasonBuf[idx] || ""}`;
+          ctx.fillStyle = isHit ? "#6FC666" : "#F66B79";
+          const labelX = Math.min(padL + plotW - 58, x + 3);
+          ctx.fillText(tag, labelX, padT + 2);
+        }
         ctx.restore();
       }
 
@@ -416,6 +665,20 @@
         }
         ctx.stroke();
         ctx.restore();
+      }
+
+      // Cabeçalho compacto: FPS | Worker ms | AE:LOCKED/AUTO
+      const diag = this.getDiagnosticsSnapshot();
+      if (diag && (diag.fps || diag.frameBudget || diag.camera)) {
+        const fpsCur = diag.fps ? (diag.fps.current || 0) : 0;
+        const workerSlot = diag.frameBudget && diag.frameBudget.laserWorkerMs;
+        const workerStr = workerSlot && workerSlot.samples > 0 ? `${Number(workerSlot.avg).toFixed(1)}ms` : "--";
+        const aeLabel = diag.camera && diag.camera.aeLock === "LOCKED" ? "AE:LOCKED" : "AE:AUTO";
+        ctx.fillStyle = textColor;
+        ctx.font = "10px monospace";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "top";
+        ctx.fillText(`FPS ${fpsCur} | Worker ${workerStr} | ${aeLabel}`, padL, 3);
       }
 
       // Eixo X resumo
@@ -446,7 +709,10 @@
     exportCsv: () => instance.exportCsv(),
     exportJson: () => instance.exportJson(),
     draw: () => instance.draw(),
-    setLastEventListener: (fn) => { instance.onLastEventUpdate = fn; }
+    setDrawHz: (hz) => instance.setDrawHz(hz),
+    setLastEventListener: (fn) => { instance.onLastEventUpdate = fn; },
+    setDiagnosticsProvider: (fn) => instance.setDiagnosticsProvider(fn),
+    getDiagnosticsSnapshot: () => instance.getDiagnosticsSnapshot()
   };
 
   if (typeof module !== "undefined" && module.exports) {

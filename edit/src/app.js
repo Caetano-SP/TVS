@@ -18,6 +18,8 @@ const workspace = document.getElementById("workspace");
 const cameraSelect = document.getElementById("camera-select");
 const fpsSelect = document.getElementById("fps-select");
 const resolutionSelect = document.getElementById("resolution-select");
+const perfProfileSelect = null;
+const perfProfileStatus = null;
 const cameraZoomSlider = document.getElementById("camera-zoom-slider");
 const cameraZoomVal = document.getElementById("camera-zoom-val");
 const zoomPresetButtons = document.querySelectorAll(".zoom-preset-btn");
@@ -31,6 +33,8 @@ const roiCanvas = document.createElement("canvas");
 const roiCtx = roiCanvas.getContext("2d", { willReadFrequently: true });
 const watchdogCanvas = document.createElement("canvas");
 const watchdogCtx = watchdogCanvas.getContext("2d", { willReadFrequently: true });
+const lockedTargetCanvas = document.createElement("canvas");
+const lockedTargetCtx = lockedTargetCanvas.getContext("2d");
 const sliderThreshold = document.getElementById("slider-threshold");
 const thresholdVal = document.getElementById("threshold-val");
 const sliderPurity = document.getElementById("slider-purity");
@@ -66,7 +70,7 @@ const btnRecalibrate = document.getElementById("btn-recalibrate");
 const btnManualCalibrate = document.getElementById("btn-manual-calibrate");
 const btnStopCamera = document.getElementById("btn-stop-camera");
 const btnMasterStart = document.getElementById("btn-master-start");
-const chkFlip = document.getElementById("chk-flip");
+const chkFlip = null;
 const btnThemeQuick = document.getElementById("btn-theme-quick");
 const shotsHistoryBody = document.getElementById("shots-history-body");
 
@@ -84,6 +88,9 @@ const guideInstruction = document.getElementById("guide-instruction");
 const lockProgressContainer = document.getElementById("lock-progress-container");
 const lockProgressBar = document.getElementById("lock-progress-bar");
 const diagnosticsPanel = document.getElementById("diagnostics-panel");
+const targetLockNotice = document.getElementById("target-lock-notice");
+const targetGuardNotice = document.getElementById("target-guard-notice");
+const targetOptionsDetails = document.getElementById("target-options-details");
 
 const statTotalShots = document.getElementById("stat-total-shots");
 const statSplitTime = document.getElementById("stat-split-time");
@@ -145,6 +152,21 @@ function switchTab(tabClass) {
   if (window.TargetAnalytics) {
     window.TargetAnalytics.onTabChange(fullClass);
   }
+  if (fullClass === "tab-estatisticas" && shotsTableDirty) {
+    renderShotsTable();
+  }
+  if (btnMasterStart && btnMasterStart.style.left && typeof window !== "undefined") {
+    const rect = btnMasterStart.getBoundingClientRect();
+    const w = btnMasterStart.offsetWidth || 68;
+    const h = btnMasterStart.offsetHeight || 68;
+    const nav = document.querySelector(".bottom-nav");
+    const navVisible = nav && window.getComputedStyle(nav).display !== "none";
+    const navH = navVisible ? (nav.getBoundingClientRect().height || nav.offsetHeight || 62) : 0;
+    const maxLeft = Math.max(12, window.innerWidth - w - 12);
+    const maxTop = Math.max(12, window.innerHeight - h - navH - 12);
+    btnMasterStart.style.left = `${Math.min(Math.max(12, rect.left), maxLeft)}px`;
+    btnMasterStart.style.top = `${Math.min(Math.max(12, rect.top), maxTop)}px`;
+  }
 }
 window.switchTab = switchTab;
 
@@ -174,49 +196,38 @@ function syncThemeUI(isDark) {
   }
 }
 
-function renderShotsTable() {
-  if (!shotsHistoryBody) return;
-  if (!state.shots || state.shots.length === 0) {
-    shotsHistoryBody.innerHTML = '<tr><td colspan="6" class="empty-row">Nenhum disparo registrado</td></tr>';
-    return;
+let shotsTableRenderedCount = 0;
+let shotsTableDirty = false;
+
+function buildShotRowHtml(s, isDark, ta, colorMeta, colorblind) {
+  const zone = s.zone || "-";
+  const ptsVal = typeof s.points === "number" ? s.points : null;
+  let ptsText = ptsVal === null ? "--" : (ptsVal > 0 ? `+${ptsVal}` : String(ptsVal));
+  if (s.penaltyReason === "COR_ERRADA") {
+    ptsText = `${ptsText} (COR)`;
+  } else if (s.penaltyReason === "POS_TEMPO") {
+    ptsText = `${ptsText} (PÓS)`;
   }
 
-  const isDark = document.body.classList.contains("dark-mode");
-  const ta = window.TargetAnalytics;
-  const colorMeta = ta && ta.FOUR_COLORS_META;
-  const colorblind = Boolean(ta && ta.getExamState && ta.getExamState().colorblindMode);
-  const rowsHtml = state.shots
-    .slice()
-    .reverse()
-    .map(s => {
-      const zone = s.zone || "-";
-      const ptsVal = typeof s.points === "number" ? s.points : null;
-      let ptsText = ptsVal === null ? "--" : (ptsVal > 0 ? `+${ptsVal}` : String(ptsVal));
-      if (s.penaltyReason === "COR_ERRADA") {
-        ptsText = `${ptsText} (COR)`;
-      } else if (s.penaltyReason === "POS_TEMPO") {
-        ptsText = `${ptsText} (PÓS)`;
-      }
+  let expectedLabel = s.profile || "-";
+  if (s.expectedColor && colorMeta && colorMeta[s.expectedColor]) {
+    const m = colorMeta[s.expectedColor];
+    expectedLabel = colorblind ? `${m.numLabel} (${m.label})` : m.label;
+  } else if (s.stageId === "silhueta_5m") {
+    expectedLabel = "Silhueta 5m";
+  } else if (s.stageId === "silhueta_7m") {
+    expectedLabel = "Silhueta 7m";
+  }
 
-      let expectedLabel = s.profile || "-";
-      if (s.expectedColor && colorMeta && colorMeta[s.expectedColor]) {
-        const m = colorMeta[s.expectedColor];
-        expectedLabel = colorblind ? `${m.numLabel} (${m.label})` : m.label;
-      } else if (s.stageId === "silhueta_5m") {
-        expectedLabel = "Silhueta 5m";
-      } else if (s.stageId === "silhueta_7m") {
-        expectedLabel = "Silhueta 7m";
-      }
-
-      const totalT = typeof s.totalTime === "number" ? `${s.totalTime.toFixed(2)}s` : "--";
-      let chipColor = (ta && ta.ZONE_COLORS[zone]) || "#87888C";
-      if (zone === "ERR" || zone === "PÓS" || zone === "POS") {
-        chipColor = "#F66B79";
-      } else if (!isDark && (zone === "X" || zone === "10" || zone === "A" || zone === "C5" || zone === "T5")) {
-        chipColor = "#008572";
-      }
-      const chipStyle = `background-color:${hexToRgba(chipColor, 0.14)};border:1px solid ${hexToRgba(chipColor, 0.38)};color:${chipColor};`;
-      return `<tr>
+  const totalT = typeof s.totalTime === "number" ? `${s.totalTime.toFixed(2)}s` : "--";
+  let chipColor = (ta && ta.ZONE_COLORS[zone]) || "#87888C";
+  if (zone === "ERR" || zone === "PÓS" || zone === "POS") {
+    chipColor = "#F66B79";
+  } else if (!isDark && (zone === "X" || zone === "10" || zone === "A" || zone === "C5" || zone === "T5")) {
+    chipColor = "#008572";
+  }
+  const chipStyle = `background-color:${hexToRgba(chipColor, 0.14)};border:1px solid ${hexToRgba(chipColor, 0.38)};color:${chipColor};`;
+  return `<tr>
         <td>#${s.id}</td>
         <td>${expectedLabel}</td>
         <td><span class="zone-chip" style="${chipStyle}">${zone}</span></td>
@@ -224,9 +235,49 @@ function renderShotsTable() {
         <td>${s.split}s</td>
         <td>${totalT}</td>
       </tr>`;
-    })
-    .join("");
-  shotsHistoryBody.innerHTML = rowsHtml;
+}
+
+function renderShotsTable(newShot = null) {
+  if (!shotsHistoryBody) return;
+  if (!state.shots || state.shots.length === 0) {
+    shotsTableRenderedCount = 0;
+    shotsTableDirty = false;
+    shotsHistoryBody.innerHTML = '<tr><td colspan="6" class="empty-row">Nenhum disparo registrado</td></tr>';
+    return;
+  }
+
+  const isStatsTabVisible = typeof document === "undefined" || !document.body || document.body.classList.contains("tab-estatisticas");
+  if (!isStatsTabVisible && newShot) {
+    shotsTableDirty = true;
+    return;
+  }
+
+  const isDark = document.body.classList.contains("dark-mode");
+  const ta = window.TargetAnalytics;
+  const colorMeta = ta && ta.FOUR_COLORS_META;
+  const colorblind = Boolean(ta && ta.getExamState && ta.getExamState().colorblindMode);
+
+  if (newShot && state.shots.length === shotsTableRenderedCount + 1 && !shotsTableDirty) {
+    const rowHtml = buildShotRowHtml(newShot, isDark, ta, colorMeta, colorblind);
+    if (shotsTableRenderedCount === 0) {
+      shotsHistoryBody.innerHTML = rowHtml;
+    } else if (typeof shotsHistoryBody.insertAdjacentHTML === "function") {
+      shotsHistoryBody.insertAdjacentHTML("afterbegin", rowHtml);
+    } else {
+      shotsHistoryBody.innerHTML = rowHtml + shotsHistoryBody.innerHTML;
+    }
+    shotsTableRenderedCount = state.shots.length;
+    shotsTableDirty = false;
+    return;
+  }
+
+  const rows = [];
+  for (let i = state.shots.length - 1; i >= 0; i--) {
+    rows.push(buildShotRowHtml(state.shots[i], isDark, ta, colorMeta, colorblind));
+  }
+  shotsHistoryBody.innerHTML = rows.join("");
+  shotsTableRenderedCount = state.shots.length;
+  shotsTableDirty = false;
 }
 
 // ========================================================
@@ -236,9 +287,17 @@ let arucoWorker = null;
 let laserWorker = null;
 let workersSupported = false;
 
+function ensureMainThreadArucoDetector() {
+  if (!state.arucoDetector && typeof ArUcoUniversalDetector !== "undefined") {
+    state.arucoDetector = new ArUcoUniversalDetector();
+  }
+  return state.arucoDetector;
+}
+
 function initWorkers() {
   if (typeof Worker === "undefined") {
     console.warn("Web Workers não suportados, rodando no main thread");
+    ensureMainThreadArucoDetector();
     return;
   }
 
@@ -253,12 +312,24 @@ function initWorkers() {
       console.warn("Erro no arucoWorker, fazendo fallback para main thread:", err);
       state.arucoWorkerBusy = false;
       workersSupported = false;
+      ensureMainThreadArucoDetector();
     };
 
     laserWorker.onmessage = handleLaserResult;
     laserWorker.onerror = function(err) {
       console.warn("Erro no laserWorker, fazendo fallback para main thread:", err);
-      state.laserWorkerBusy = false;
+      if (state.ispLockTimerId) {
+    clearTimeout(state.ispLockTimerId);
+    state.ispLockTimerId = null;
+  }
+  if (state.ispVerifyTimerId) {
+    clearTimeout(state.ispVerifyTimerId);
+    state.ispVerifyTimerId = null;
+  }
+  state.laserWorkerBusy = false;
+    if (state.frameBudget && state.frameBudget.videoFrames) {
+      state.frameBudget.videoFrames.lastPresentedFrames = null;
+    }
     };
 
     workersSupported = true;
@@ -266,6 +337,7 @@ function initWorkers() {
   } catch (e) {
     console.warn("Falha ao inicializar workers, rodando no main thread:", e);
     workersSupported = false;
+    ensureMainThreadArucoDetector();
   }
 }
 
@@ -284,7 +356,11 @@ function recordArucoPerfMetrics(perf, roundTripMs, mode) {
   if (!state.arucoPerf) return;
   const p = state.arucoPerf;
   if (mode === "watchdog") {
+    p.watchdogWorkerLastMs = perf && typeof perf.workerTotalMs === "number" ? +perf.workerTotalMs.toFixed(2) : 0;
     p.watchdogLastMs = +(roundTripMs || (perf && perf.workerTotalMs) || 0).toFixed(2);
+    if (typeof recordFrameBudgetMetric === "function") {
+      recordFrameBudgetMetric("watchdogMs", p.watchdogLastMs);
+    }
     return;
   }
   if (perf) {
@@ -310,9 +386,6 @@ function handleArucoResult(e) {
     state.arucoWorkerBusy = false;
     state.arucoInFlightId = 0;
   }
-  if (payload && payload.recycledBuffer instanceof ArrayBuffer) {
-    state.recycledArucoBuffer = payload.recycledBuffer;
-  }
 
   const sentAt = (payload && payload.sentAt) || state.arucoInFlightAt || 0;
   const roundTripMs = sentAt > 0 ? Math.max(0, perfNowMs() - sentAt) : 0;
@@ -326,7 +399,9 @@ function handleArucoResult(e) {
   if (state.isTargetLocked) {
     if (mode === "watchdog" && state.opticalWatchdogPending && type === "detect-result") {
       state.opticalWatchdogPending = false;
-      evaluateOpticalDrift((payload && payload.corners) || null);
+      evaluateOpticalDrift((payload && payload.corners) || null, {
+        isAtlas: Boolean(payload && payload.isAtlas)
+      });
     }
     return;
   }
@@ -354,6 +429,9 @@ function isLaserArmedByRound() {
 }
 
 function emitPlotterExternalEvent(eventType, reason, nowMs = perfNowMs()) {
+  if (typeof recordPerfEvent === "function") {
+    recordPerfEvent(eventType, reason);
+  }
   if (!state.laserPlotterOpen) return;
   if (typeof window !== "undefined" && window.LaserPlotter && typeof window.LaserPlotter.recordExternalEvent === "function") {
     window.LaserPlotter.recordExternalEvent(eventType, reason, nowMs);
@@ -373,15 +451,41 @@ function resetLaserBackground(signalReanchor = true) {
 }
 
 function handleLaserResult(e) {
+  if (state.ispLockTimerId) {
+    clearTimeout(state.ispLockTimerId);
+    state.ispLockTimerId = null;
+  }
+  if (state.ispVerifyTimerId) {
+    clearTimeout(state.ispVerifyTimerId);
+    state.ispVerifyTimerId = null;
+  }
   state.laserWorkerBusy = false;
   const { type, payload } = e.data || {};
-  if (payload && payload.recycledBuffer instanceof ArrayBuffer) {
-    state.recycledLaserBuffer = payload.recycledBuffer;
+  if (payload && payload.offscreenUnsupported) {
+    state.offscreenLaserFallback = true;
+    return;
+  }
+  if (payload && payload.droppedStale) {
+    return;
+  }
+  if (payload && typeof payload.workerMs === "number" && typeof recordFrameBudgetMetric === "function") {
+    recordFrameBudgetMetric("laserWorkerMs", payload.workerMs);
   }
   const armedByRound = isLaserArmedByRound();
   const monitorOnly = !armedByRound && Boolean(state.laserPlotterOpen && state.laserPlotterMonitor);
-  if (state.laserDetectionPaused || state.isAutoRecalibrating || (!armedByRound && !monitorOnly)) {
+  if (state.laserDetectionPaused || state.awaitingWatchdogResume || state.appBackgroundPaused || state.isAutoRecalibrating || (!armedByRound && !monitorOnly)) {
     return;
+  }
+  if (typeof recordPerfEvent === "function" && payload) {
+    if (payload.rejectReason) {
+      recordPerfEvent("BLOCKED", payload.rejectReason);
+      if (payload.rejectReason === "SHIFT" && state.isTargetLocked) {
+        state.opticalWatchdogForceNext = true;
+        state.opticalWatchdogLastCheck = 0;
+      }
+    } else if (monitorOnly && payload.hit) {
+      recordPerfEvent("HIT", payload.triggerRule || "MONITOR");
+    }
   }
   if (state.laserPlotterOpen && payload && payload.telemetry &&
       typeof window !== "undefined" && window.LaserPlotter && typeof window.LaserPlotter.pushTelemetry === "function") {
@@ -420,11 +524,10 @@ const state = {
   arucoInFlightAt: 0,
   arucoMinValidRequestId: 1,
   laserWorkerBusy: false,
-  recycledArucoBuffer: null,
-  recycledLaserBuffer: null,
+  lockedTargetCacheValid: false,
 
-  // Motor ArUco (prioridade DICT_5X5_250) e Homografia 2D
-  arucoDetector: typeof ArUcoUniversalDetector !== "undefined" ? new ArUcoUniversalDetector() : null,
+  // Motor ArUco (instanciado sob demanda apenas se workers falharem/indisponiveis) e Homografia 2D
+  arucoDetector: null,
   lastArucoCheckTime: 0,
   arucoIntervalMs: 80, // Busca ArUco ate ~12 FPS sem perder ciclo em 15 FPS
   detectedMarkers: [],
@@ -454,6 +557,7 @@ const state = {
     staleDiscarded: 0,
     lockStartAt: 0,
     lastLockLatencyMs: 0,
+    watchdogWorkerLastMs: 0,
     watchdogLastMs: 0,
     watchdogDroppedBusy: 0
   },
@@ -467,10 +571,17 @@ const state = {
   imuHasData: false,
   imuGravity: { x: 0, y: 0, z: 0, initialized: false },
   imuMotionStreak: 0,
+  imuFilteredAccel: 0,
+  imuFilteredRot: 0,
+  imuFilterInitialized: false,
+  imuConfirmWindowStart: 0,
+  imuConfirmHits: 0,
   imuStableSince: 0,
   imuMicroTremorPaused: false,
   imuMicroTremorTimerId: null,
   imuMicroTremorLastAt: 0,
+  ispLockTimerId: null,
+  ispVerifyTimerId: null,
   imuConfig: {
     accelThreshold: sliderImuAccel ? (parseFloat(sliderImuAccel.value) || 0.7) : 0.7,
     gyroThreshold: sliderImuGyro ? (parseFloat(sliderImuGyro.value) || 6.0) : 6.0,
@@ -478,8 +589,17 @@ const state = {
   },
   opticalWatchdogLastCheck: 0,
   opticalWatchdogIntervalMs: 800,
+  opticalWatchdogEffectiveIntervalMs: 800,
+  opticalWatchdogForceNext: false,
+  opticalWatchdogLastValidAt: 0,
   opticalWatchdogDriftStreak: 0,
   opticalWatchdogPending: false,
+  opticalWatchdogAtlasFailStreak: 0,
+  opticalWatchdogAtlasFallback: false,
+  opticalWatchdogLastMode: "idle",
+  opticalWatchdogLastAtlasSize: null,
+  opticalWatchdogAtlasChecks: 0,
+  opticalWatchdogFullChecks: 0,
   arucoLossPaused: false,
   arucoLossStreak: 0,
   autoRecalibTimeoutId: null,
@@ -536,6 +656,42 @@ const state = {
   serverOnline: false,
   heartbeatTimerId: null,
   heartbeatDebounceId: null,
+  heartbeatFailStreak: 0,
+  heartbeatIntervalMs: 20000,
+
+  // Ciclo de vida Mobile / Perfis / Offscreen (Fase 6)
+  appBackgroundPaused: false,
+  wasStreamingBeforeBackground: false,
+  awaitingWatchdogResume: false,
+  cameraRecoveryInFlight: false,
+  autoPerfEvalStartAt: 0,
+  autoPerfResolvedProfile: null,
+  laserOffscreenSeq: 0,
+  lastDispatchedLaserSeq: 0,
+  lastDispatchedLaserFrameTs: 0,
+  offscreenLaserFallback: false,
+
+  // Ficha da camera, Feature Flags e Frame Budget (Fase 0)
+  cameraCapabilities: {
+    width: 0,
+    height: 0,
+    canvasWidth: 0,
+    canvasHeight: 0,
+    frameRate: 0,
+    exposureMode: "unknown",
+    whiteBalanceMode: "unknown",
+    focusMode: "unknown",
+    resizeMode: "unknown",
+    exposureTime: null,
+    iso: null,
+    colorTemperature: null,
+    focusDistance: null,
+    aeLock: "AUTO",
+    updatedAt: null
+  },
+  perfFlags: null,
+  frameBudget: null,
+  lastVideoFrameMeta: null,
 
   // Session persistence
   sessionId: null
@@ -631,9 +787,461 @@ function syncLaserAdaptConfigUI() {
   if (darkZoneSensVal) darkZoneSensVal.textContent = `${cfg.darkZoneSensitivity}%`;
 }
 
+// ========================================================
+// 2c. Feature Flags, Frame Budget e Ficha da Camera (Fase 0)
+// ========================================================
+const PERF_FLAGS_STORAGE_KEY = "targets_virtu_perf_flags_v6";
+const DEFAULT_PERF_FLAGS = {
+  // Fase 2
+  capCameraCanvas: true,
+  procMaxSide: 640,
+  cropAndScale: true,
+  relativeShiftThreshold: true,
+  // Fase 3
+  safeIspLock: true,
+  dtNormalizedEma: true,
+  aeAutoProfile: true,
+  imuConfirmFilter: true,
+  // Fase 4
+  adaptiveWatchdog: true,
+  atlasWatchdog: true,
+  // Fase 5
+  laserWorkerOpt: true,
+  // Fase 6
+  offscreenLaserWorker: false,
+  perfProfile: "auto"
+};
+
+const PERF_PROFILES_CONFIG = {
+  eco: { label: "Eco", targetFps: 15, procMaxSide: 480, watchdogMaxMs: 1600, plotterHz: 10 },
+  balanced: { label: "Balanceado", targetFps: 15, procMaxSide: 640, watchdogMaxMs: 1600, plotterHz: 15 },
+  high: { label: "Alta Cadência", targetFps: 30, procMaxSide: 960, watchdogMaxMs: 1200, plotterHz: 15 }
+};
+
+function getResolvedPerfProfileKey() {
+  const flags = state.perfFlags || loadPerfFlags();
+  const requested = flags.perfProfile || "auto";
+  if (requested === "baseline") return "balanced";
+  if (requested === "auto") {
+    return state.autoPerfResolvedProfile || "balanced";
+  }
+  return PERF_PROFILES_CONFIG[requested] ? requested : "balanced";
+}
+
+function getResolvedPerfProfileConfig() {
+  return PERF_PROFILES_CONFIG[getResolvedPerfProfileKey()] || PERF_PROFILES_CONFIG.balanced;
+}
+
+function syncPerfProfileUI() {
+  const flags = state.perfFlags || loadPerfFlags();
+  const requested = flags.perfProfile || "auto";
+  if (typeof perfProfileSelect !== "undefined" && perfProfileSelect) {
+    if (Array.from(perfProfileSelect.options || []).some((opt) => opt.value === requested)) {
+      perfProfileSelect.value = requested;
+    }
+  }
+  if (typeof perfProfileStatus !== "undefined" && perfProfileStatus) {
+    const resolvedKey = getResolvedPerfProfileKey();
+    const cfg = PERF_PROFILES_CONFIG[resolvedKey] || PERF_PROFILES_CONFIG.balanced;
+    if (requested === "auto") {
+      perfProfileStatus.textContent = state.autoPerfResolvedProfile
+        ? `Automático → ${cfg.label} (${cfg.procMaxSide}px · Watchdog ≤${cfg.watchdogMaxMs}ms · Plotter ${cfg.plotterHz}Hz)`
+        : "Automático: medindo frameBudget nos primeiros 10s (inicia em Balanceado 640px).";
+    } else if (resolvedKey === "eco") {
+      perfProfileStatus.textContent = "Eco ativo (480px · 15 FPS · Plotter 10Hz). Atenção: valide na Dark Zone.";
+    } else {
+      perfProfileStatus.textContent = `${cfg.label} ativo (${cfg.targetFps} FPS · ${cfg.procMaxSide}px · Plotter ${cfg.plotterHz}Hz).`;
+    }
+  }
+}
+
+function applyPerfProfile(profileKey, options = null) {
+  const opts = options || {};
+  if (!state.perfFlags) loadPerfFlags();
+  const requested = (profileKey === "auto" || PERF_PROFILES_CONFIG[profileKey] || profileKey === "baseline")
+    ? profileKey
+    : "auto";
+  const resolvedKey = requested === "auto"
+    ? (opts.resolvedKey || state.autoPerfResolvedProfile || "balanced")
+    : (PERF_PROFILES_CONFIG[requested] ? requested : "balanced");
+  const cfg = PERF_PROFILES_CONFIG[resolvedKey] || PERF_PROFILES_CONFIG.balanced;
+
+  state.perfFlags = sanitizePerfFlags({
+    ...state.perfFlags,
+    perfProfile: requested,
+    procMaxSide: cfg.procMaxSide
+  });
+  if (!opts.skipSave) {
+    savePerfFlags();
+  }
+  if (requested !== "auto") {
+    state.autoPerfResolvedProfile = null;
+  } else {
+    if (opts.resolvedKey) {
+      state.autoPerfResolvedProfile = opts.resolvedKey;
+    } else if (!opts.preserveEvalTimer) {
+      state.autoPerfResolvedProfile = null;
+      state.autoPerfEvalStartAt = perfNowMs();
+    }
+  }
+
+  if (typeof window !== "undefined" && window.LaserPlotter && typeof window.LaserPlotter.setDrawHz === "function") {
+    window.LaserPlotter.setDrawHz(cfg.plotterHz);
+  }
+  if (!state.isTargetLocked && state.isStreaming && typeof syncCameraCanvasDimensions === "function") {
+    syncCameraCanvasDimensions(typeof getDesiredResolution === "function" ? getDesiredResolution() : { width: 640, height: 480 });
+  }
+  if (!opts.skipFpsChange && (requested !== "auto" || opts.resolvedKey)) {
+    const desiredFps = cfg.targetFps;
+    if (desiredFps && desiredFps !== state.targetFps && (!state.isTargetLocked || !opts.isAuto)) {
+      if (typeof fpsSelect !== "undefined" && fpsSelect) {
+        fpsSelect.value = String(desiredFps);
+      }
+      if (typeof applyCameraFpsProfile === "function") {
+        applyCameraFpsProfile(desiredFps);
+      }
+    }
+  }
+  syncPerfProfileUI();
+  return { requested, resolved: resolvedKey, config: { ...cfg } };
+}
+
+function evaluateAutoPerfProfile(now = perfNowMs()) {
+  const flags = state.perfFlags || loadPerfFlags();
+  if (flags.perfProfile !== "auto" || state.autoPerfResolvedProfile) return null;
+  if (!state.autoPerfEvalStartAt) {
+    state.autoPerfEvalStartAt = now;
+    return null;
+  }
+  if ((now - state.autoPerfEvalStartAt) < 10000) return null;
+
+  const fb = typeof ensureFrameBudgetState === "function" ? ensureFrameBudgetState() : state.frameBudget;
+  const metrics = fb && fb.metrics ? fb.metrics : {};
+  const capSummary = typeof computeSlotSummary === "function" ? computeSlotSummary(metrics.captureMs) : { avg: 0, samples: 0 };
+  const lwSummary = typeof computeSlotSummary === "function" ? computeSlotSummary(metrics.laserWorkerMs) : { avg: 0, samples: 0 };
+  const drawSummary = typeof computeSlotSummary === "function" ? computeSlotSummary(metrics.drawMs) : { avg: 0, samples: 0 };
+  if ((capSummary.samples || 0) < 15 && (drawSummary.samples || 0) < 15) return null;
+
+  const vf = fb && fb.videoFrames ? fb.videoFrames : { presentedTotal: 0, droppedTotal: 0 };
+  const totalFrames = (vf.presentedTotal || 0) + (vf.droppedTotal || 0);
+  const dropPct = totalFrames > 0 ? ((vf.droppedTotal || 0) / totalFrames) * 100 : 0;
+  const avgFrameCostMs = (drawSummary.avg || 0) + (capSummary.avg || 0) + (lwSummary.avg || 0);
+  const curFps = state.currentFps || 0;
+  const targetFps = state.targetFps || 15;
+
+  let chosen = "balanced";
+  if (dropPct > 8 || avgFrameCostMs > 30 || (curFps > 0 && curFps < Math.max(10, targetFps * 0.72))) {
+    chosen = "eco";
+  } else if (avgFrameCostMs <= 12 && dropPct <= 2 && (state.hwFrameRate === 0 || state.hwFrameRate >= 28)) {
+    chosen = "high";
+  }
+
+  applyPerfProfile("auto", { resolvedKey: chosen, isAuto: true, skipSave: true });
+  return chosen;
+}
+
+function sanitizePerfFlags(raw) {
+  const src = raw && typeof raw === "object" ? raw : {};
+  const maxSideRaw = Number(src.procMaxSide);
+  const procMaxSide = Number.isFinite(maxSideRaw)
+    ? Math.max(320, Math.min(1920, Math.round(maxSideRaw)))
+    : DEFAULT_PERF_FLAGS.procMaxSide;
+  const allowedProfiles = ["baseline", "auto", "eco", "balanced", "high"];
+  const perfProfile = allowedProfiles.includes(src.perfProfile)
+    ? src.perfProfile
+    : DEFAULT_PERF_FLAGS.perfProfile;
+
+  return {
+    capCameraCanvas: Boolean(src.capCameraCanvas),
+    procMaxSide,
+    cropAndScale: Boolean(src.cropAndScale),
+    relativeShiftThreshold: Boolean(src.relativeShiftThreshold),
+    safeIspLock: Boolean(src.safeIspLock),
+    dtNormalizedEma: Boolean(src.dtNormalizedEma),
+    aeAutoProfile: Boolean(src.aeAutoProfile),
+    imuConfirmFilter: Boolean(src.imuConfirmFilter),
+    adaptiveWatchdog: Boolean(src.adaptiveWatchdog),
+    atlasWatchdog: Boolean(src.atlasWatchdog),
+    laserWorkerOpt: Boolean(src.laserWorkerOpt),
+    offscreenLaserWorker: Boolean(src.offscreenLaserWorker),
+    perfProfile
+  };
+}
+
+function loadPerfFlags() {
+  try {
+    if (typeof localStorage !== "undefined") {
+      const raw = localStorage.getItem(PERF_FLAGS_STORAGE_KEY);
+      if (raw) {
+        state.perfFlags = sanitizePerfFlags(JSON.parse(raw));
+        return state.perfFlags;
+      }
+    }
+  } catch (_) {}
+  state.perfFlags = { ...DEFAULT_PERF_FLAGS };
+  return state.perfFlags;
+}
+
+function savePerfFlags() {
+  state.perfFlags = sanitizePerfFlags(state.perfFlags);
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(PERF_FLAGS_STORAGE_KEY, JSON.stringify(state.perfFlags));
+    }
+  } catch (_) {}
+}
+
+function setPerfFlag(key, value) {
+  if (!state.perfFlags) loadPerfFlags();
+  if (!Object.prototype.hasOwnProperty.call(DEFAULT_PERF_FLAGS, key)) {
+    return { ...state.perfFlags };
+  }
+  state.perfFlags = sanitizePerfFlags({ ...state.perfFlags, [key]: value });
+  savePerfFlags();
+  return { ...state.perfFlags };
+}
+
+function resetPerfFlags() {
+  state.perfFlags = { ...DEFAULT_PERF_FLAGS };
+  savePerfFlags();
+  return { ...state.perfFlags };
+}
+
+const FRAME_BUDGET_CAPACITY = 120;
+const FRAME_BUDGET_METRICS = ["drawMs", "captureMs", "laserWorkerMs", "watchdogMs", "chronoUiMs"];
+const _frameBudgetSortScratch = new Array(FRAME_BUDGET_CAPACITY);
+
+function createFrameBudgetSlot() {
+  return {
+    samples: new Float32Array(FRAME_BUDGET_CAPACITY),
+    head: 0,
+    count: 0,
+    ema: 0,
+    last: 0,
+    max: 0
+  };
+}
+
+function createPerfEventsBucket(nowMs = perfNowMs()) {
+  return {
+    startedAt: nowMs,
+    hits: 0,
+    blocks: {
+      SHIFT: 0,
+      PROP: 0,
+      CONT: 0,
+      DARK_1PX: 0,
+      IMU: 0,
+      REANCHOR: 0,
+      COOL: 0,
+      BURST_GUARD: 0,
+      OPTICAL_DRIFT: 0,
+      OTHER: 0
+    }
+  };
+}
+
+function createFrameBudgetState() {
+  const metrics = {};
+  for (let i = 0; i < FRAME_BUDGET_METRICS.length; i++) {
+    metrics[FRAME_BUDGET_METRICS[i]] = createFrameBudgetSlot();
+  }
+  return {
+    metrics,
+    videoFrames: {
+      presentedTotal: 0,
+      droppedTotal: 0,
+      lastPresentedFrames: null
+    },
+    events: createPerfEventsBucket(perfNowMs())
+  };
+}
+
+function ensureFrameBudgetState() {
+  if (!state.frameBudget || !state.frameBudget.metrics) {
+    state.frameBudget = createFrameBudgetState();
+  }
+  return state.frameBudget;
+}
+
+function recordFrameBudgetMetric(metricName, valueMs) {
+  const val = Number(valueMs);
+  if (!Number.isFinite(val) || val < 0) return;
+  const fb = ensureFrameBudgetState();
+  const slot = fb.metrics[metricName];
+  if (!slot) return;
+
+  slot.samples[slot.head] = val;
+  slot.head = (slot.head + 1) % FRAME_BUDGET_CAPACITY;
+  if (slot.count < FRAME_BUDGET_CAPACITY) {
+    slot.count++;
+  }
+  slot.ema = slot.count === 1 ? val : (slot.ema * 0.9 + val * 0.1);
+  slot.last = val;
+  if (val > slot.max) slot.max = val;
+}
+
+function computeSlotSummary(slot) {
+  if (!slot || slot.count === 0) {
+    return { last: 0, avg: 0, ema: 0, p95: 0, max: 0, samples: 0 };
+  }
+  const n = slot.count;
+  let sum = 0;
+  for (let i = 0; i < n; i++) {
+    const v = slot.samples[i];
+    _frameBudgetSortScratch[i] = v;
+    sum += v;
+  }
+  const sorted = _frameBudgetSortScratch.slice(0, n).sort((a, b) => a - b);
+  const p95Idx = Math.min(n - 1, Math.max(0, Math.ceil(0.95 * n) - 1));
+  return {
+    last: +slot.last.toFixed(3),
+    avg: +(sum / n).toFixed(3),
+    ema: +slot.ema.toFixed(3),
+    p95: +sorted[p95Idx].toFixed(3),
+    max: +slot.max.toFixed(3),
+    samples: n
+  };
+}
+
+function recordPerfEvent(eventType, reason) {
+  const fb = ensureFrameBudgetState();
+  const ev = fb.events;
+  if (!ev.startedAt) ev.startedAt = perfNowMs();
+  if (eventType === "HIT") {
+    ev.hits++;
+    return;
+  }
+  const raw = String(reason || "OTHER").toUpperCase();
+  const key = raw === "COOLDOWN" ? "COOL" : raw;
+  if (Object.prototype.hasOwnProperty.call(ev.blocks, key)) {
+    ev.blocks[key]++;
+  } else {
+    ev.blocks.OTHER++;
+  }
+}
+
+function getFrameBudgetStats() {
+  const fb = ensureFrameBudgetState();
+  const nowMs = perfNowMs();
+  const elapsedMs = Math.max(0, nowMs - (fb.events.startedAt || nowMs));
+  const durationSec = +(elapsedMs / 1000).toFixed(2);
+  const minutes = elapsedMs / 60000;
+  const toPerMin = (cnt) => (minutes >= (1 / 60) ? +(cnt / minutes).toFixed(2) : 0);
+
+  const metricsSummary = {};
+  for (let i = 0; i < FRAME_BUDGET_METRICS.length; i++) {
+    const k = FRAME_BUDGET_METRICS[i];
+    metricsSummary[k] = computeSlotSummary(fb.metrics[k]);
+  }
+
+  const vf = fb.videoFrames;
+  const totalObserved = vf.presentedTotal + vf.droppedTotal;
+  const dropPct = totalObserved > 0 ? +((vf.droppedTotal / totalObserved) * 100).toFixed(2) : 0;
+
+  const blocks = { ...fb.events.blocks };
+  const blocksPerMin = {};
+  const blockKeys = Object.keys(blocks);
+  for (let i = 0; i < blockKeys.length; i++) {
+    const bk = blockKeys[i];
+    blocksPerMin[bk] = toPerMin(blocks[bk]);
+  }
+
+  return {
+    camera: { ...(state.cameraCapabilities || {}) },
+    fps: {
+      current: state.currentFps || 0,
+      target: state.targetFps || 15,
+      hardware: state.hwFrameRate || 0
+    },
+    frameBudget: metricsSummary,
+    videoFrames: {
+      presented: vf.presentedTotal,
+      dropped: vf.droppedTotal,
+      dropPct
+    },
+    events: {
+      durationSec,
+      hits: fb.events.hits,
+      hitsPerMin: toPerMin(fb.events.hits),
+      blocks,
+      blocksPerMin
+    },
+    watchdog: {
+      mode: state.opticalWatchdogLastMode || "idle",
+      atlasWidth: state.opticalWatchdogLastAtlasSize ? state.opticalWatchdogLastAtlasSize.width : 0,
+      atlasHeight: state.opticalWatchdogLastAtlasSize ? state.opticalWatchdogLastAtlasSize.height : 0,
+      atlasChecks: state.opticalWatchdogAtlasChecks || 0,
+      fullChecks: state.opticalWatchdogFullChecks || 0,
+      fallbackActive: Boolean(state.opticalWatchdogAtlasFallback),
+      effectiveIntervalMs: state.opticalWatchdogEffectiveIntervalMs || state.opticalWatchdogIntervalMs || 800,
+      workerLastMs: (state.arucoPerf && state.arucoPerf.watchdogWorkerLastMs) || 0,
+      roundTripLastMs: (state.arucoPerf && state.arucoPerf.watchdogLastMs) || 0
+    },
+    resolvedProfile: typeof getResolvedPerfProfileKey === "function" ? getResolvedPerfProfileKey() : "balanced",
+    perfFlags: { ...(state.perfFlags || loadPerfFlags()) }
+  };
+}
+
+function resetFrameBudgetStats() {
+  state.frameBudget = createFrameBudgetState();
+  state.opticalWatchdogAtlasChecks = 0;
+  state.opticalWatchdogFullChecks = 0;
+  return getFrameBudgetStats();
+}
+
+function updateCameraCapabilitiesSnapshot(stream, lockedOverride) {
+  const track = stream && stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
+  let settings = {};
+  let caps = {};
+  try {
+    if (track && typeof track.getSettings === "function") {
+      settings = track.getSettings() || {};
+    }
+    if (track && typeof track.getCapabilities === "function") {
+      caps = track.getCapabilities() || {};
+    }
+  } catch (_) {}
+
+  const exposureMode = settings.exposureMode || "unknown";
+  let aeLock = "AUTO";
+  if (typeof lockedOverride === "boolean") {
+    aeLock = (lockedOverride && exposureMode === "manual") ? "LOCKED" : "AUTO";
+  } else if (state.isTargetLocked && exposureMode === "manual") {
+    aeLock = "LOCKED";
+  }
+
+  state.cameraCapabilities = {
+    width: Number(settings.width) || (typeof video !== "undefined" && video?.videoWidth) || 0,
+    height: Number(settings.height) || (typeof video !== "undefined" && video?.videoHeight) || 0,
+    canvasWidth: (typeof cameraCanvas !== "undefined" && cameraCanvas?.width) || 0,
+    canvasHeight: (typeof cameraCanvas !== "undefined" && cameraCanvas?.height) || 0,
+    frameRate: settings.frameRate ? +Number(settings.frameRate).toFixed(2) : (state.hwFrameRate || 0),
+    exposureMode,
+    whiteBalanceMode: settings.whiteBalanceMode || "unknown",
+    focusMode: settings.focusMode || "unknown",
+    resizeMode: settings.resizeMode || "unknown",
+    exposureTime: settings.exposureTime !== undefined ? settings.exposureTime : null,
+    iso: settings.iso !== undefined ? settings.iso : null,
+    colorTemperature: settings.colorTemperature !== undefined ? settings.colorTemperature : null,
+    focusDistance: settings.focusDistance !== undefined ? settings.focusDistance : null,
+    aeLock,
+    supportedModes: {
+      exposure: Array.isArray(caps.exposureMode) ? caps.exposureMode.slice() : [],
+      whiteBalance: Array.isArray(caps.whiteBalanceMode) ? caps.whiteBalanceMode.slice() : [],
+      focus: Array.isArray(caps.focusMode) ? caps.focusMode.slice() : []
+    },
+    updatedAt: new Date().toISOString()
+  };
+  return state.cameraCapabilities;
+}
+
+loadPerfFlags();
+state.frameBudget = createFrameBudgetState();
+
 window.addEventListener("beforeunload", () => {
   if (state.heartbeatTimerId) {
-    clearInterval(state.heartbeatTimerId);
+    clearTimeout(state.heartbeatTimerId);
     state.heartbeatTimerId = null;
   }
   clearVolatileStorage();
@@ -700,9 +1308,39 @@ async function refreshActiveUsersList() {
   }
 }
 
+const HEARTBEAT_BACKOFF_SCHEDULE_MS = [20000, 60000, 120000, 300000];
+
+function getNextHeartbeatIntervalMs(failStreak) {
+  const fails = Math.max(0, Number(failStreak) || 0);
+  if (fails < 2) return HEARTBEAT_BACKOFF_SCHEDULE_MS[0];
+  if (fails === 2) return HEARTBEAT_BACKOFF_SCHEDULE_MS[1];
+  if (fails === 3) return HEARTBEAT_BACKOFF_SCHEDULE_MS[2];
+  return HEARTBEAT_BACKOFF_SCHEDULE_MS[3];
+}
+
+function scheduleNextHeartbeat() {
+  if (state.heartbeatTimerId) {
+    clearTimeout(state.heartbeatTimerId);
+    state.heartbeatTimerId = null;
+  }
+  const delayMs = getNextHeartbeatIntervalMs(state.heartbeatFailStreak || 0);
+  state.heartbeatIntervalMs = delayMs;
+  state.heartbeatTimerId = setTimeout(async () => {
+    state.heartbeatTimerId = null;
+    if (typeof document === "undefined" || document.visibilityState !== "hidden") {
+      await sendUserHeartbeat();
+    }
+    if (typeof scheduleNextHeartbeat === "function") {
+      scheduleNextHeartbeat();
+    }
+  }, delayMs);
+}
+
 async function sendUserHeartbeat() {
   if (typeof fetch !== "function" || (typeof window !== "undefined" && window.location && window.location.protocol === "file:")) {
     state.serverOnline = false;
+    state.heartbeatFailStreak = (state.heartbeatFailStreak || 0) + 1;
+    state.heartbeatIntervalMs = getNextHeartbeatIntervalMs(state.heartbeatFailStreak);
     syncUserPresenceUI();
     return false;
   }
@@ -726,39 +1364,31 @@ async function sendUserHeartbeat() {
     });
     if (!resp || !resp.ok) {
       state.serverOnline = false;
+      state.heartbeatFailStreak = (state.heartbeatFailStreak || 0) + 1;
+      state.heartbeatIntervalMs = getNextHeartbeatIntervalMs(state.heartbeatFailStreak);
       syncUserPresenceUI();
       return false;
     }
     const data = await resp.json();
     state.serverOnline = true;
+    state.heartbeatFailStreak = 0;
+    state.heartbeatIntervalMs = HEARTBEAT_BACKOFF_SCHEDULE_MS[0];
     state.activeUsersCount = Math.max(1, Number(data?.count) || 1);
     await refreshActiveUsersList();
     syncUserPresenceUI();
     return true;
   } catch (_) {
     state.serverOnline = false;
+    state.heartbeatFailStreak = (state.heartbeatFailStreak || 0) + 1;
+    state.heartbeatIntervalMs = getNextHeartbeatIntervalMs(state.heartbeatFailStreak);
     syncUserPresenceUI();
     return false;
   }
 }
 
 function startUserPresenceSync() {
-  sendUserHeartbeat();
-  if (state.heartbeatTimerId) {
-    clearInterval(state.heartbeatTimerId);
-  }
-  state.heartbeatTimerId = setInterval(() => {
-    if (typeof document === "undefined" || document.visibilityState !== "hidden") {
-      sendUserHeartbeat();
-    }
-  }, 20000);
-}
-
-if (typeof document !== "undefined") {
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") {
-      sendUserHeartbeat();
-    }
+  Promise.resolve(sendUserHeartbeat()).finally(() => {
+    scheduleNextHeartbeat();
   });
 }
 
@@ -814,14 +1444,6 @@ function identifyTargetCorners(markers) {
 // ========================================================
 // 5. Motor de Processamento de Visao Computacional
 // ========================================================
-function copyIntoRecycledBuffer(recycledBuffer, srcData) {
-  if (recycledBuffer instanceof ArrayBuffer && recycledBuffer.byteLength === srcData.byteLength) {
-    new Uint8ClampedArray(recycledBuffer).set(srcData);
-    return recycledBuffer;
-  }
-  return null;
-}
-
 function processTargetDetection(now) {
   // Se o alvo ja esta travado, nao gasta CPU procurando marcadores
   if (state.isTargetLocked || state.manualCalibrationMode) {
@@ -848,18 +1470,15 @@ function processTargetDetection(now) {
       const tCap0 = tsNow;
       const imgData = cameraCtx.getImageData(0, 0, w, h);
       const tCap1 = typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : tsNow;
-      const reusedBuf = copyIntoRecycledBuffer(state.recycledArucoBuffer, imgData.data);
-      const tPrep1 = typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : tCap1;
       if (state.arucoPerf) {
         state.arucoPerf.lastCaptureMs = +(tCap1 - tCap0).toFixed(2);
-        state.arucoPerf.lastBufferPrepMs = +(tPrep1 - tCap1).toFixed(2);
+        state.arucoPerf.lastBufferPrepMs = 0;
       }
-      state.recycledArucoBuffer = null;
-      const buf = reusedBuf || imgData.data.buffer;
+      const buf = imgData.data.buffer;
       const requestId = (state.arucoRequestSeq || 0) + 1;
       state.arucoRequestSeq = requestId;
       state.arucoInFlightId = requestId;
-      state.arucoInFlightAt = tPrep1;
+      state.arucoInFlightAt = tCap1;
       arucoWorker.postMessage({
         type: "detect",
         payload: {
@@ -872,7 +1491,7 @@ function processTargetDetection(now) {
           now: tsNow,
           requestId,
           mode: "calibration",
-          sentAt: tPrep1
+          sentAt: tCap1
         }
       }, [buf]);
     } catch (err) {
@@ -880,13 +1499,20 @@ function processTargetDetection(now) {
       state.arucoWorkerBusy = false;
       state.arucoInFlightId = 0;
       workersSupported = false;
+      if (typeof ensureMainThreadArucoDetector === "function") {
+        ensureMainThreadArucoDetector();
+      }
     }
-  } else if (state.arucoDetector) {
+  } else {
+    const detector = typeof ensureMainThreadArucoDetector === "function"
+      ? ensureMainThreadArucoDetector()
+      : state.arucoDetector;
+    if (!detector) return;
     // Fallback: roda no main thread com mesma regra estrita
     const tCap0 = tsNow;
     const imgData = cameraCtx.getImageData(0, 0, w, h);
     const tDet0 = typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : tsNow;
-    const rawMarkers = state.arucoDetector.detectMarkersDownsampled(imgData.data, w, h, 640);
+    const rawMarkers = detector.detectMarkersDownsampled(imgData.data, w, h, 640);
     const tDet1 = typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : tDet0;
     const directCorners = identifyTargetCorners(rawMarkers);
     if (state.arucoPerf) {
@@ -1008,8 +1634,8 @@ function processTargetCorners(markers, validatedCorners = null, rawCount = null)
     : "ALVO: BUSCANDO...";
   badgeTarget.className = "badge status-waiting";
   guideInstruction.textContent = markers.length > 0
-    ? `ENCONTRADOS ${markers.length}/4 (ENQUADRE A FOLHA TODA)`
-    : "APONTE PARA O ALVO (4 MARCADORES)";
+    ? `${markers.length} de 4 cantos encontrados`
+    : "Aponte para o alvo (4 cantos)";
   guideInstruction.style.color = "#a0aab8";
 }
 
@@ -1039,7 +1665,7 @@ function checkAutoLock() {
 
       lockProgressContainer.style.display = "block";
       lockProgressBar.style.width = `${progress}%`;
-      guideInstruction.textContent = `ESTABILIZANDO... ${progress}%`;
+      guideInstruction.textContent = `Segure firme… ${progress}%`;
       guideInstruction.style.color = "#A9DFD8";
 
       if (elapsed >= state.autoLockDurationMs) {
@@ -1049,7 +1675,7 @@ function checkAutoLock() {
     } else {
       state.autoLockStartTime = now;
       lockProgressBar.style.width = "0%";
-      guideInstruction.textContent = "ALINHE E MANTENHA FIRME";
+      guideInstruction.textContent = "Alinhe e mantenha firme";
       guideInstruction.style.color = "#FCB859";
     }
   } else {
@@ -1075,6 +1701,7 @@ function lockTargetWithCorners(corners) {
     state.arucoPerf.lockStartAt = 0;
   }
   state.lockedTargetImageData = null;
+  state.lockedTargetCacheValid = false;
   state.lastLaserTriggerX = -9999;
   state.lastLaserTriggerY = -9999;
   state.lastShotTimestamp = 0;
@@ -1098,18 +1725,47 @@ function lockTargetWithCorners(corners) {
 
   if (H) {
     state.homographyMatrix = H;
+    if (typeof document !== "undefined") {
+      document.body?.classList?.add?.("is-target-locked");
+    }
 
     // Retifica o alvo canônico direto de frame limpo (sem contornos verdes/IDs do ArUco)
     warpTargetView(true);
 
-    // Trava foco e balanco de branco quando suportados pelo hardware para evitar oscilacao de fundo/FPS
-    applyCameraHardwareLock(true);
+    // Trava segura de ISP: apos o warmup (AE convergir na cena) quando safeIspLock esta ativo
+    if (state.ispLockTimerId) {
+      clearTimeout(state.ispLockTimerId);
+      state.ispLockTimerId = null;
+    }
+    if (state.perfFlags && state.perfFlags.safeIspLock && typeof setTimeout === "function") {
+      state.ispLockTimerId = setTimeout(() => {
+        state.ispLockTimerId = null;
+        if (state.isTargetLocked) {
+          applyCameraHardwareLock(true);
+        }
+      }, 360);
+    } else {
+      applyCameraHardwareLock(true);
+    }
 
     // Feedback sonoro e visual imediato
     playLockSound();
+    clearManualCalibrateHint();
+    if (targetGuardNotice) {
+      targetGuardNotice.hidden = true;
+    }
     syncArucoCalibrationButtonUI();
     state.opticalWatchdogDriftStreak = 0;
     state.opticalWatchdogPending = false;
+    state.opticalWatchdogForceNext = false;
+    state.opticalWatchdogAtlasFailStreak = 0;
+    state.opticalWatchdogAtlasFallback = false;
+    state.opticalWatchdogLastMode = "idle";
+    state.opticalWatchdogLastAtlasSize = null;
+    state.opticalWatchdogAtlasChecks = 0;
+    state.opticalWatchdogFullChecks = 0;
+    state.opticalWatchdogLastValidAt = perfNowMs();
+    state.opticalWatchdogEffectiveIntervalMs = state.opticalWatchdogIntervalMs || 800;
     state.arucoLossPaused = false;
     state.arucoLossStreak = 0;
     state.imuMotionStreak = 0;
@@ -1125,6 +1781,7 @@ function lockTargetWithCorners(corners) {
 
     // Muda automaticamente para a Aba 2 [Alvo Retificado]
     switchTab("tab-alvo");
+    showTargetLockNotice();
 
     if (state.isAutoRecalibrating) {
       if (state.autoRecalibTimeoutId) {
@@ -1146,20 +1803,40 @@ function lockTargetWithCorners(corners) {
     }
   } else {
     state.isTargetLocked = false;
+    if (typeof document !== "undefined") {
+      document.body?.classList?.remove?.("is-target-locked");
+    }
     syncZoomControlsDisabled(false);
   }
 }
 
 function unlockTarget() {
   invalidatePendingArucoRequests();
+  clearManualCalibrateHint();
+  if (targetLockNotice) {
+    targetLockNotice.hidden = true;
+  }
   state.isTargetLocked = false;
+  if (typeof document !== "undefined") {
+    document.body?.classList?.remove?.("is-target-locked");
+  }
   state.targetCorners = null;
   state.homographyMatrix = null;
   state.lockedTargetImageData = null;
+  state.lockedTargetCacheValid = false;
   state.autoLockStartTime = 0;
   state.autoLockLastValidAt = 0;
   state.lastArucoCheckTime = 0;
   state.lastTargetCenter = null;
+  state.opticalWatchdogForceNext = false;
+  state.opticalWatchdogLastValidAt = 0;
+  state.opticalWatchdogAtlasFailStreak = 0;
+  state.opticalWatchdogAtlasFallback = false;
+  state.opticalWatchdogLastMode = "idle";
+  state.opticalWatchdogLastAtlasSize = null;
+  state.opticalWatchdogAtlasChecks = 0;
+  state.opticalWatchdogFullChecks = 0;
+  state.opticalWatchdogEffectiveIntervalMs = state.opticalWatchdogIntervalMs || 800;
   state.manualCalibrationMode = false;
   state.manualPoints = [];
   state.detectedMarkers = [];
@@ -1167,6 +1844,14 @@ function unlockTarget() {
   if (state.imuMicroTremorTimerId) {
     clearTimeout(state.imuMicroTremorTimerId);
     state.imuMicroTremorTimerId = null;
+  }
+  if (state.ispLockTimerId) {
+    clearTimeout(state.ispLockTimerId);
+    state.ispLockTimerId = null;
+  }
+  if (state.ispVerifyTimerId) {
+    clearTimeout(state.ispVerifyTimerId);
+    state.ispVerifyTimerId = null;
   }
   state.imuMicroTremorPaused = false;
   state.imuMotionStreak = 0;
@@ -1178,8 +1863,15 @@ function unlockTarget() {
   if (state.arucoCalibrationArmed && state.arucoPerf) {
     state.arucoPerf.lockStartAt = perfNowMs();
   }
+  if (state.ispLockTimerId) {
+    clearTimeout(state.ispLockTimerId);
+    state.ispLockTimerId = null;
+  }
+  if (state.ispVerifyTimerId) {
+    clearTimeout(state.ispVerifyTimerId);
+    state.ispVerifyTimerId = null;
+  }
   state.laserWorkerBusy = false;
-  state.recycledLaserBuffer = null;
   state.lastLaserTriggerX = -9999;
   state.lastLaserTriggerY = -9999;
   updateGuideCorners([], false);
@@ -1191,8 +1883,8 @@ function unlockTarget() {
   if (lockProgressBar) lockProgressBar.style.width = "0%";
   if (guideInstruction) {
     guideInstruction.textContent = state.arucoCalibrationArmed
-      ? "APONTE PARA OS 4 MARCADORES"
-      : "ENQUADRE O ALVO E INICIE A CALIBRAÇÃO";
+      ? "Aponte para os 4 marcadores"
+      : "Enquadre o alvo e inicie a calibração";
     guideInstruction.style.color = "#F8F8F8";
   }
   syncArucoCalibrationButtonUI();
@@ -1240,7 +1932,10 @@ function warpTargetView(forceCapture = false) {
   const cw = cameraCanvas.width;
   const ch = cameraCanvas.height;
 
-  if (forceCapture || !state.lockedTargetImageData) {
+  const hasGpuCache = typeof lockedTargetCtx !== "undefined" && lockedTargetCtx && typeof targetCtx.drawImage === "function";
+  const cacheReady = hasGpuCache ? state.lockedTargetCacheValid : Boolean(state.lockedTargetImageData);
+
+  if (forceCapture || !cacheReady) {
     const H_inv = Homography.invertMatrix(H);
     if (!H_inv || cw === 0 || ch === 0) {
       drawFallbackTarget();
@@ -1292,9 +1987,21 @@ function warpTargetView(forceCapture = false) {
       }
     }
     state.lockedTargetImageData = targetImg;
+    if (hasGpuCache) {
+      if (lockedTargetCanvas.width !== tw || lockedTargetCanvas.height !== th) {
+        lockedTargetCanvas.width = tw;
+        lockedTargetCanvas.height = th;
+      }
+      lockedTargetCtx.putImageData(targetImg, 0, 0);
+      state.lockedTargetCacheValid = true;
+    }
   }
 
-  targetCtx.putImageData(state.lockedTargetImageData, 0, 0);
+  if (hasGpuCache && state.lockedTargetCacheValid) {
+    targetCtx.drawImage(lockedTargetCanvas, 0, 0);
+  } else if (state.lockedTargetImageData) {
+    targetCtx.putImageData(state.lockedTargetImageData, 0, 0);
+  }
 
   if (window.TargetAnalytics) {
     const modelName = state.targetCorners ? state.targetCorners.modelName : null;
@@ -1676,10 +2383,10 @@ async function autoCalibrateLaserEnvironment() {
 window.autoCalibrateLaserEnvironment = autoCalibrateLaserEnvironment;
 window.computeAutoCalibrationFromPeaks = computeAutoCalibrationFromPeaks;
 
-function detectLaserImpulse(now) {
+function detectLaserImpulse(now, frameTs = now) {
   const armedByRound = isLaserArmedByRound();
   const monitorOnly = !armedByRound && Boolean(state.laserPlotterOpen && state.laserPlotterMonitor);
-  if (state.laserDetectionPaused || state.isAutoRecalibrating || (!armedByRound && !monitorOnly)) {
+  if (state.appBackgroundPaused || state.awaitingWatchdogResume || state.laserDetectionPaused || state.isAutoRecalibrating || (!armedByRound && !monitorOnly)) {
     return;
   }
   state.lastLaserCheckTime = now;
@@ -1724,11 +2431,86 @@ function detectLaserImpulse(now) {
   if (workersSupported && laserWorker) {
     if (state.laserWorkerBusy) return;
     state.laserWorkerBusy = true;
+    const effectiveFrameTs = Number(frameTs) || now;
+    const hasFreshCameraCanvas = !state.isTargetLocked || (typeof document !== "undefined" && document.body && document.body.classList.contains("tab-camera"));
+    const canOffscreenBitmap = (
+      Boolean(state.perfFlags && state.perfFlags.offscreenLaserWorker) &&
+      !state.offscreenLaserFallback &&
+      !hasFreshCameraCanvas &&
+      typeof createImageBitmap === "function" &&
+      typeof OffscreenCanvas !== "undefined" &&
+      typeof video !== "undefined" && video && video.readyState >= 2 &&
+      typeof getDigitalZoomSourceRect === "function"
+    );
+
+    if (canOffscreenBitmap) {
+      const seq = (state.laserOffscreenSeq || 0) + 1;
+      state.laserOffscreenSeq = seq;
+      const { visX, visY, visW, visH } = getDigitalZoomSourceRect();
+      const srcW = Math.max(2, Math.round((roiW / w) * visW));
+      const srcH = Math.max(2, Math.round((roiH / h) * visH));
+      const rawSrcX = state.isFlipped
+        ? visX + ((w - (startX + roiW)) / w) * visW
+        : visX + (startX / w) * visW;
+      const srcX = Math.max(0, Math.round(rawSrcX));
+      const srcY = Math.max(0, Math.round(visY + (startY / h) * visH));
+      const tBmp0 = typeof perfNowMs === "function" ? perfNowMs() : performance.now();
+      Promise.resolve(createImageBitmap(video, srcX, srcY, srcW, srcH))
+        .then((bitmap) => {
+          const staleOrder = effectiveFrameTs < (state.lastDispatchedLaserFrameTs || 0) || seq < (state.lastDispatchedLaserSeq || 0);
+          if (staleOrder || !state.isTargetLocked || state.appBackgroundPaused || state.awaitingWatchdogResume || state.laserDetectionPaused || state.isAutoRecalibrating) {
+            if (bitmap && typeof bitmap.close === "function") bitmap.close();
+            state.laserWorkerBusy = false;
+            return;
+          }
+          state.lastDispatchedLaserFrameTs = effectiveFrameTs;
+          state.lastDispatchedLaserSeq = seq;
+          if (typeof recordFrameBudgetMetric === "function") {
+            const tBmp1 = typeof perfNowMs === "function" ? perfNowMs() : performance.now();
+            recordFrameBudgetMetric("captureMs", tBmp1 - tBmp0);
+          }
+          laserWorker.postMessage({
+            type: "detect",
+            payload: {
+              bitmap,
+              isFlipped: Boolean(state.isFlipped),
+              startX, endX, startY, endY,
+              threshold: state.threshold,
+              purity: state.colorPurity,
+              lastShotTimestamp: state.lastShotTimestamp,
+              cooldownMs: Math.max(state.minHumanSplitMs || 110, state.cooldownMs || 110),
+              now: now,
+              excludeBoxes: boxes,
+              continuousAdaptEnabled: adaptOn,
+              adaptSpeed: adaptSpeed,
+              darkZoneEnabled: darkOn,
+              darkZoneSensitivity: darkSens,
+              telemetryEnabled: Boolean(state.laserTelemetryEnabled),
+              relativeShiftThreshold: state.perfFlags ? (state.perfFlags.relativeShiftThreshold !== false) : true,
+              laserWorkerOpt: state.perfFlags ? (state.perfFlags.laserWorkerOpt !== false) : true,
+              frameTs: effectiveFrameTs,
+              dtNormalizedEma: state.perfFlags ? (state.perfFlags.dtNormalizedEma !== false) : true,
+              aeAutoMode: (state.perfFlags ? (state.perfFlags.aeAutoProfile !== false) : true) &&
+                !(state.cameraCapabilities && state.cameraCapabilities.aeLock === "LOCKED")
+            }
+          }, [bitmap]);
+        })
+        .catch(() => {
+          state.offscreenLaserFallback = true;
+          state.laserWorkerBusy = false;
+        });
+      return;
+    }
+
     try {
+      const canMeasurePerf = typeof recordFrameBudgetMetric === "function";
+      const tCap0 = canMeasurePerf ? (typeof perfNowMs === "function" ? perfNowMs() : performance.now()) : 0;
       const imgData = extractLaserRoiImageData(startX, startY, roiW, roiH, w, h);
-      const reusedBuf = copyIntoRecycledBuffer(state.recycledLaserBuffer, imgData.data);
-      state.recycledLaserBuffer = null;
-      const buf = reusedBuf || imgData.data.buffer;
+      if (canMeasurePerf) {
+        const tCap1 = typeof perfNowMs === "function" ? perfNowMs() : performance.now();
+        recordFrameBudgetMetric("captureMs", tCap1 - tCap0);
+      }
+      const buf = imgData.data.buffer;
       laserWorker.postMessage({
         type: "detect",
         payload: {
@@ -1744,60 +2526,120 @@ function detectLaserImpulse(now) {
           adaptSpeed: adaptSpeed,
           darkZoneEnabled: darkOn,
           darkZoneSensitivity: darkSens,
-          telemetryEnabled: Boolean(state.laserTelemetryEnabled)
+          telemetryEnabled: Boolean(state.laserTelemetryEnabled),
+          relativeShiftThreshold: state.perfFlags ? (state.perfFlags.relativeShiftThreshold !== false) : true,
+          laserWorkerOpt: state.perfFlags ? (state.perfFlags.laserWorkerOpt !== false) : true,
+          frameTs: effectiveFrameTs,
+          dtNormalizedEma: state.perfFlags ? (state.perfFlags.dtNormalizedEma !== false) : true,
+          aeAutoMode: (state.perfFlags ? (state.perfFlags.aeAutoProfile !== false) : true) &&
+            !(state.cameraCapabilities && state.cameraCapabilities.aeLock === "LOCKED")
         }
       }, [buf]);
       return;
     } catch (err) {
       console.warn("Fallback Laser para main thread:", err);
-      state.laserWorkerBusy = false;
+      if (state.ispLockTimerId) {
+    clearTimeout(state.ispLockTimerId);
+    state.ispLockTimerId = null;
+  }
+  if (state.ispVerifyTimerId) {
+    clearTimeout(state.ispVerifyTimerId);
+    state.ispVerifyTimerId = null;
+  }
+  state.laserWorkerBusy = false;
+    if (state.frameBudget && state.frameBudget.videoFrames) {
+      state.frameBudget.videoFrames.lastPresentedFrames = null;
+    }
     }
   }
 
-  // Fallback no main thread com as mesmas formulas do laser-worker.js (TCS34725 + Dark Zone)
+  // Fallback no main thread com as mesmas formulas e micro-otimizacoes do laser-worker.js (TCS34725 + Dark Zone)
   const clampVal = (v, lo, hi) => (v < lo ? lo : (v > hi ? hi : v));
-  const isProp = (a, b, tol) => {
-    if (a <= 0 && b <= 0) return true;
-    if ((a > 0 && b <= 0) || (b > 0 && a <= 0)) return false;
-    const mx = a > b ? a : b;
-    const mn = a > b ? b : a;
-    return mx <= 0 ? true : (mn / mx) >= (1.0 - tol);
-  };
 
+  const canMeasureFbPerf = typeof recordFrameBudgetMetric === "function";
+  const tCapFb0 = canMeasureFbPerf ? (typeof perfNowMs === "function" ? perfNowMs() : performance.now()) : 0;
   const imgData = extractLaserRoiImageData(startX, startY, roiW, roiH, w, h);
+  const tFb0 = canMeasureFbPerf ? (typeof perfNowMs === "function" ? perfNowMs() : performance.now()) : 0;
+  if (canMeasureFbPerf) {
+    recordFrameBudgetMetric("captureMs", tFb0 - tCapFb0);
+  }
   const data = imgData.data;
   const gridW = Math.ceil(roiW / 2);
   const gridH = Math.ceil(roiH / 2);
   const gridLen = gridW * gridH * 3;
+  const maskLen = gridW * gridH;
   const rowStride = roiW * 4;
+  const useRelShiftFb = !state.perfFlags || state.perfFlags.relativeShiftThreshold !== false;
+  const shiftMaxHitsFb = useRelShiftFb ? Math.max(250, Math.round(gridW * gridH * 0.025)) : 1500;
+
+  let fbExMask = state.laserExcludeMask;
+  let fbExHasHits = false;
+  if (boxes && boxes.length > 0) {
+    const meta = state.laserExcludeMaskMeta;
+    let sameMask = Boolean(
+      fbExMask && fbExMask.length === maskLen && meta &&
+      meta.startX === startX && meta.startY === startY &&
+      meta.gridW === gridW && meta.gridH === gridH &&
+      meta.coords && meta.coords.length === boxes.length * 4
+    );
+    if (sameMask) {
+      for (let b = 0, c = 0; b < boxes.length; b++, c += 4) {
+        const box = boxes[b];
+        if (meta.coords[c] !== box.minX || meta.coords[c + 1] !== box.maxX ||
+            meta.coords[c + 2] !== box.minY || meta.coords[c + 3] !== box.maxY) {
+          sameMask = false;
+          break;
+        }
+      }
+      if (sameMask) fbExHasHits = Boolean(meta.hasHits);
+    }
+    if (!sameMask) {
+      const MaskArr = typeof Uint8Array !== "undefined" ? Uint8Array : Array;
+      if (!fbExMask || fbExMask.length !== maskLen) {
+        fbExMask = new MaskArr(maskLen);
+        state.laserExcludeMask = fbExMask;
+      }
+      if (typeof fbExMask.fill === "function") {
+        fbExMask.fill(0);
+      } else {
+        for (let k = 0; k < maskLen; k++) fbExMask[k] = 0;
+      }
+      const coords = [];
+      for (let b = 0; b < boxes.length; b++) {
+        const box = boxes[b];
+        coords.push(box.minX, box.maxX, box.minY, box.maxY);
+        const gxStart = Math.max(0, Math.ceil((box.minX - startX) * 0.5));
+        const gxEnd = Math.min(gridW - 1, Math.floor((box.maxX - startX) * 0.5));
+        const gyStart = Math.max(0, Math.ceil((box.minY - startY) * 0.5));
+        const gyEnd = Math.min(gridH - 1, Math.floor((box.maxY - startY) * 0.5));
+        if (gxEnd < gxStart || gyEnd < gyStart) continue;
+        fbExHasHits = true;
+        for (let gy = gyStart; gy <= gyEnd; gy++) {
+          const rowBase = gy * gridW;
+          for (let gx = gxStart; gx <= gxEnd; gx++) fbExMask[rowBase + gx] = 1;
+        }
+      }
+      state.laserExcludeMaskMeta = { startX, startY, gridW, gridH, coords, hasHits: fbExHasHits };
+    }
+  } else {
+    state.laserExcludeMaskMeta = null;
+  }
 
   const initOrCopyBg = (bgArr, adaptObj) => {
     let gI = 0;
+    let pI = 0;
     let sR = 0, sG = 0, sB = 0, cnt = 0;
     for (let y = 0; y < roiH; y += 2) {
       const rowOff = y * rowStride;
-      const absY = startY + y;
-      for (let x = 0; x < roiW; x += 2) {
-        let inEx = false;
-        if (boxes) {
-          const absX = startX + x;
-          for (let b = 0; b < boxes.length; b++) {
-            const box = boxes[b];
-            if (absX >= box.minX && absX <= box.maxX && absY >= box.minY && absY <= box.maxY) {
-              inEx = true;
-              break;
-            }
-          }
-        }
+      for (let x = 0; x < roiW; x += 2, gI += 3, pI++) {
         const idx = rowOff + (x * 4);
         const r = data[idx], g = data[idx + 1], b = data[idx + 2];
         bgArr[gI] = r;
         bgArr[gI + 1] = g;
         bgArr[gI + 2] = b;
-        if (!inEx) {
+        if (!fbExHasHits || !fbExMask[pI]) {
           sR += r; sG += g; sB += b; cnt++;
         }
-        gI += 3;
       }
     }
     if (cnt > 0) {
@@ -1848,32 +2690,32 @@ function detectLaserImpulse(now) {
 
   const rawThresh = Number(state.threshold) || 210;
   const rawPurity = Number(state.colorPurity) || 38;
-  const effThreshSlider = clampVal(rawThresh - 25, 105, 230);
-  const effPuritySlider = clampVal(rawPurity * 0.45, 6, 35);
-  const minDeltaRSlider = clampVal((rawThresh - 120) * 0.16, 10, 24);
+  const redThresholdFromSlider = clampVal(rawThresh - 25, 105, 230);
+  const redPurityFromSlider = clampVal(rawPurity * 0.45, 6, 35);
+  const redMinJumpFromSlider = clampVal((rawThresh - 120) * 0.16, 10, 24);
 
   const sensNorm = clampVal(((Number.isFinite(darkSens) ? darkSens : 50) - 50) / 50, -1, 1);
-  const darkBaseDelta = 22 - sensNorm * 5;
-  const darkBasePurity = 14 - sensNorm * 3;
-  const darkMinRDyn = clampVal(95 - sensNorm * 10, 78, 120);
+  const darkMinJumpFromSlider = 22 - sensNorm * 5;
+  const darkPurityFromSlider = 14 - sensNorm * 3;
+  const darkMinRedDynamic = clampVal(95 - sensNorm * 10, 78, 120);
 
-  let effThreshDyn = effThreshSlider;
-  let minDeltaRDyn = minDeltaRSlider;
-  let effPurityDyn = effPuritySlider;
-  let darkMinDeltaRDyn = darkBaseDelta;
-  let darkMinPurityDyn = darkBasePurity;
+  let redThresholdDynamic = redThresholdFromSlider;
+  let redMinJumpDynamic = redMinJumpFromSlider;
+  let redPurityDynamic = redPurityFromSlider;
+  let darkMinJumpDynamic = darkMinJumpFromSlider;
+  let darkPurityDynamic = darkPurityFromSlider;
 
   if (adaptOn && adapt.ambientInitialized) {
-    effThreshDyn = clampVal(Math.max(effThreshSlider, adapt.ambientMeanR + 15), 105, 245);
-    minDeltaRDyn = clampVal(Math.max(minDeltaRSlider, adapt.noiseFloorDeltaR * 2.2 + 6), 10, 48);
-    effPurityDyn = clampVal(Math.max(effPuritySlider, adapt.noiseFloorPurity + 6), 8, 60);
-    darkMinDeltaRDyn = clampVal(Math.max(darkBaseDelta, adapt.noiseFloorDarkDeltaR * 2.2 + 8), 16, 55);
-    darkMinPurityDyn = clampVal(Math.max(darkBasePurity, adapt.noiseFloorDarkPurity + 6), 11, 45);
+    redThresholdDynamic = clampVal(Math.max(redThresholdFromSlider, adapt.ambientMeanR + 15), 105, 245);
+    redMinJumpDynamic = clampVal(Math.max(redMinJumpFromSlider, adapt.noiseFloorDeltaR * 2.2 + 6), 10, 48);
+    redPurityDynamic = clampVal(Math.max(redPurityFromSlider, adapt.noiseFloorPurity + 6), 8, 60);
+    darkMinJumpDynamic = clampVal(Math.max(darkMinJumpFromSlider, adapt.noiseFloorDarkDeltaR * 2.2 + 8), 16, 55);
+    darkPurityDynamic = clampVal(Math.max(darkPurityFromSlider, adapt.noiseFloorDarkPurity + 6), 11, 45);
   }
 
-  const effPurity075 = effPurityDyn * 0.75;
-  const fastEarlySkipR = darkOn ? Math.min(90, darkMinRDyn) : effThreshDyn;
-  const fastEarlySkipDelta = Math.min(10, minDeltaRDyn);
+  const redPurityBlueDynamic = redPurityDynamic * 0.75;
+  const earlySkipMinRed = darkOn ? Math.min(90, darkMinRedDynamic) : redThresholdDynamic;
+  const earlySkipMinJump = Math.min(10, redMinJumpDynamic);
 
   let weightedX = 0;
   let weightedY = 0;
@@ -1889,10 +2731,23 @@ function detectLaserImpulse(now) {
   let highDeltaSeen = false;
   let propRejectedCount = 0;
   let peakScore = -1, peakR = 0, peakDeltaR = 0, peakDeltaG = 0, peakPurity = 0;
+  const wantTelemetryFb = Boolean(state.laserTelemetryEnabled);
+  const useAccelFb = Boolean(adapt.accelNextFrame);
+  adapt.accelNextFrame = false;
+  const forceSteadyFb = useAccelFb || adapt.continuousLight;
+  const steadyAlphaFb = useAccelFb ? 0.45 : (adapt.continuousLight ? 0.50 : 0.18);
+  const steadyKeepFb = 1 - steadyAlphaFb;
+  const ONE_MINUS_RED_FB = 0.62;
+  const ONE_MINUS_DARK_FB = 0.58;
+  const ONE_MINUS_SAT_FB = 0.70;
   let gIdx = 0;
+  let pIdx = 0;
 
   const emitFallbackTelemetry = (sample) => {
-    if (!state.laserTelemetryEnabled) return;
+    if (sample && sample.rejectReason && typeof recordPerfEvent === "function") {
+      recordPerfEvent("BLOCKED", sample.rejectReason);
+    }
+    if (!wantTelemetryFb) return;
     if (typeof window !== "undefined" && window.LaserPlotter && typeof window.LaserPlotter.pushTelemetry === "function") {
       window.LaserPlotter.pushTelemetry(sample, now);
     }
@@ -1901,21 +2756,9 @@ function detectLaserImpulse(now) {
   for (let y = 0; y < roiH; y += 2) {
     const rowOffset = y * rowStride;
     const absY = startY + y;
-    for (let x = 0; x < roiW; x += 2) {
-      if (boxes) {
-        const absX = startX + x;
-        let inExcluded = false;
-        for (let b = 0; b < boxes.length; b++) {
-          const box = boxes[b];
-          if (absX >= box.minX && absX <= box.maxX && absY >= box.minY && absY <= box.maxY) {
-            inExcluded = true;
-            break;
-          }
-        }
-        if (inExcluded) {
-          gIdx += 3;
-          continue;
-        }
+    for (let x = 0; x < roiW; x += 2, gIdx += 3, pIdx++) {
+      if (fbExHasHits && fbExMask[pIdx]) {
+        continue;
       }
 
       const idx = rowOffset + (x * 4);
@@ -1939,7 +2782,7 @@ function detectLaserImpulse(now) {
       const rbDiff = r - b;
       const minPurity = rgDiff < rbDiff ? rgDiff : rbDiff;
 
-      if (deltaR > peakScore) {
+      if (wantTelemetryFb && deltaR > peakScore) {
         peakScore = deltaR;
         peakR = r;
         peakDeltaR = deltaR;
@@ -1947,7 +2790,7 @@ function detectLaserImpulse(now) {
         peakPurity = minPurity;
       }
 
-      if (r < fastEarlySkipR || deltaR < fastEarlySkipDelta) {
+      if (r < earlySkipMinRed || deltaR < earlySkipMinJump) {
         const posDr = deltaR > 0 ? deltaR : 0;
         const posPur = minPurity > 0 ? minPurity : 0;
         if (prevR < 135) {
@@ -1959,65 +2802,61 @@ function detectLaserImpulse(now) {
           lightSumDeltaR += posDr;
           lightSumPurity += posPur;
         }
-        const alpha = adapt.continuousLight ? 0.50 : ((deltaR > 8 && rgDiff > 8) ? 0.05 : 0.18);
-        const keep = 1 - alpha;
-        bg[gIdx] = prevR * keep + r * alpha;
-        bg[gIdx + 1] = prevG * keep + g * alpha;
-        bg[gIdx + 2] = prevB * keep + b * alpha;
-        gIdx += 3;
+        if (!forceSteadyFb && deltaR > 8 && rgDiff > 8) {
+          bg[gIdx] = prevR * 0.95 + r * 0.05;
+          bg[gIdx + 1] = prevG * 0.95 + g * 0.05;
+          bg[gIdx + 2] = prevB * 0.95 + b * 0.05;
+        } else {
+          bg[gIdx] = prevR * steadyKeepFb + r * steadyAlphaFb;
+          bg[gIdx + 1] = prevG * steadyKeepFb + g * steadyAlphaFb;
+          bg[gIdx + 2] = prevB * steadyKeepFb + b * steadyAlphaFb;
+        }
         continue;
       }
 
-      const nonPropRed = !isProp(deltaR, deltaG, 0.38) &&
-                         !isProp(deltaR, deltaB, 0.38) &&
-                         deltaR > (deltaG > 0 ? deltaG : 0) * 1.30 &&
-                         deltaR > (deltaB > 0 ? deltaB : 0) * 1.20;
+      const posDgFb = deltaG > 0 ? deltaG : 0;
+      const posDbFb = deltaB > 0 ? deltaB : 0;
+      const propRedGFb = deltaG > 0 && (deltaG < deltaR ? (deltaG >= deltaR * ONE_MINUS_RED_FB) : (deltaR >= deltaG * ONE_MINUS_RED_FB));
+      const propRedBFb = deltaB > 0 && (deltaB < deltaR ? (deltaB >= deltaR * ONE_MINUS_RED_FB) : (deltaR >= deltaB * ONE_MINUS_RED_FB));
+      const propRedAnyFb = propRedGFb || propRedBFb;
 
       const isRedLaser = (
-        r >= effThreshDyn &&
-        rgDiff >= effPurityDyn &&
-        rbDiff >= effPurity075 &&
-        deltaR >= minDeltaRDyn &&
+        !propRedAnyFb &&
+        r >= redThresholdDynamic &&
+        rgDiff >= redPurityDynamic &&
+        rbDiff >= redPurityBlueDynamic &&
+        deltaR >= redMinJumpDynamic &&
         (deltaR - deltaG) >= 3 &&
-        nonPropRed
+        deltaR > posDgFb * 1.30 &&
+        deltaR > posDbFb * 1.20
       );
 
-      const darkMaxOtherDelta = deltaG > deltaB ? (deltaG > 0 ? deltaG : 0) : (deltaB > 0 ? deltaB : 0);
-      const nonPropDark = !isProp(deltaR, deltaG, 0.42) &&
-                          !isProp(deltaR, deltaB, 0.42) &&
-                          deltaR > darkMaxOtherDelta * 1.40;
+      let isDarkZoneLaser = false;
+      if (darkOn && prevR < 135 && r >= darkMinRedDynamic && deltaR >= darkMinJumpDynamic &&
+          rgDiff >= darkPurityDynamic && rbDiff >= darkPurityDynamic &&
+          (deltaR - deltaG) >= 10 && (deltaR - deltaB) >= 10) {
+        const darkMaxOtherDelta = posDgFb > posDbFb ? posDgFb : posDbFb;
+        if (deltaR > darkMaxOtherDelta * 1.40) {
+          const propDarkGFb = deltaG > 0 && (deltaG < deltaR ? (deltaG >= deltaR * ONE_MINUS_DARK_FB) : (deltaR >= deltaG * ONE_MINUS_DARK_FB));
+          const propDarkBFb = deltaB > 0 && (deltaB < deltaR ? (deltaB >= deltaR * ONE_MINUS_DARK_FB) : (deltaR >= deltaB * ONE_MINUS_DARK_FB));
+          isDarkZoneLaser = !propDarkGFb && !propDarkBFb;
+        }
+      }
 
-      const isDarkZoneLaser = darkOn && (
-        prevR < 135 &&
-        r >= darkMinRDyn &&
-        deltaR >= darkMinDeltaRDyn &&
-        rgDiff >= darkMinPurityDyn &&
-        rbDiff >= darkMinPurityDyn &&
-        (deltaR - deltaG) >= 10 &&
-        (deltaR - deltaB) >= 10 &&
-        nonPropDark
-      );
-
-      const nonPropSat = !isProp(deltaR, deltaG, 0.30) &&
-                         !isProp(deltaR, deltaB, 0.30) &&
-                         deltaR > (deltaG > 0 ? deltaG : 0) * 1.25 &&
-                         deltaR > (deltaB > 0 ? deltaB : 0) * 1.25;
-
-      const isSaturatedCore = (
-        r >= 235 &&
-        deltaR >= 14 &&
-        rgDiff >= 14 &&
-        rbDiff >= 16 &&
-        (deltaR - deltaG) >= 14 &&
-        (deltaR - deltaB) >= 14 &&
-        nonPropSat
-      );
+      let isSaturatedCore = false;
+      if (r >= 235 && deltaR >= 14 && rgDiff >= 14 && rbDiff >= 16 &&
+          (deltaR - deltaG) >= 14 && (deltaR - deltaB) >= 14 &&
+          deltaR > posDgFb * 1.25 && deltaR > posDbFb * 1.25) {
+        const propSatGFb = deltaG > 0 && (deltaG < deltaR ? (deltaG >= deltaR * ONE_MINUS_SAT_FB) : (deltaR >= deltaG * ONE_MINUS_SAT_FB));
+        const propSatBFb = deltaB > 0 && (deltaB < deltaR ? (deltaB >= deltaR * ONE_MINUS_SAT_FB) : (deltaR >= deltaB * ONE_MINUS_SAT_FB));
+        isSaturatedCore = !propSatGFb && !propSatBFb;
+      }
 
       if (isRedLaser || isDarkZoneLaser || isSaturatedCore) {
         highDeltaSeen = true;
         const weight = Math.max(1, deltaR + rgDiff);
         weightedX += (startX + x) * weight;
-        weightedY += (startY + y) * weight;
+        weightedY += absY * weight;
         totalWeight += weight;
         hitCount++;
         if (isRedLaser) redHitCount++;
@@ -2026,14 +2865,14 @@ function detectLaserImpulse(now) {
           darkHitCount++;
           if (deltaR > peakDarkDeltaR) peakDarkDeltaR = deltaR;
         }
-        if (deltaR >= peakScore - 1e-6) {
+        if (wantTelemetryFb && deltaR >= peakScore - 1e-6) {
           peakR = r;
           peakDeltaR = deltaR;
           peakDeltaG = deltaG;
           peakPurity = minPurity;
         }
       } else {
-        if (deltaR >= minDeltaRDyn && (isProp(deltaR, deltaG, 0.38) || isProp(deltaR, deltaB, 0.38))) {
+        if (deltaR >= redMinJumpDynamic && propRedAnyFb) {
           propRejectedCount++;
         }
         const posDr = deltaR > 0 ? deltaR : 0;
@@ -2047,14 +2886,16 @@ function detectLaserImpulse(now) {
           lightSumDeltaR += posDr;
           lightSumPurity += posPur;
         }
-        const alpha = adapt.continuousLight ? 0.50 : ((deltaR > 8 && rgDiff > 8) ? 0.05 : 0.18);
-        const keep = 1 - alpha;
-        bg[gIdx] = prevR * keep + r * alpha;
-        bg[gIdx + 1] = prevG * keep + g * alpha;
-        bg[gIdx + 2] = prevB * keep + b * alpha;
+        if (!forceSteadyFb && deltaR > 8 && rgDiff > 8) {
+          bg[gIdx] = prevR * 0.95 + r * 0.05;
+          bg[gIdx + 1] = prevG * 0.95 + g * 0.05;
+          bg[gIdx + 2] = prevB * 0.95 + b * 0.05;
+        } else {
+          bg[gIdx] = prevR * steadyKeepFb + r * steadyAlphaFb;
+          bg[gIdx + 1] = prevG * steadyKeepFb + g * steadyAlphaFb;
+          bg[gIdx + 2] = prevB * steadyKeepFb + b * steadyAlphaFb;
+        }
       }
-
-      gIdx += 3;
     }
   }
 
@@ -2067,7 +2908,7 @@ function detectLaserImpulse(now) {
   const meanShiftB = adapt.ambientInitialized ? (frameMeanB - adapt.ambientMeanB) : 0;
   const absGlobalShift = Math.max(Math.abs(meanShiftR), Math.abs(meanShiftG), Math.abs(meanShiftB));
 
-  const isAbruptGlobalJump = adaptOn && adapt.ambientInitialized && (absGlobalShift >= 26 || hitCount > 1500);
+  const isAbruptGlobalJump = adaptOn && adapt.ambientInitialized && (absGlobalShift >= 26 || hitCount > shiftMaxHitsFb);
   const isModerateGlobalShift = adaptOn && adapt.ambientInitialized && !isAbruptGlobalJump && (absGlobalShift >= 11 && Math.abs(meanShiftR - meanShiftG) < 12);
 
   if (isAbruptGlobalJump) {
@@ -2082,8 +2923,8 @@ function detectLaserImpulse(now) {
       deltaR: +peakDeltaR.toFixed(1),
       deltaG: +peakDeltaG.toFixed(1),
       pureza: +peakPurity.toFixed(1),
-      limiar: +effThreshDyn.toFixed(1),
-      minDeltaR: +minDeltaRDyn.toFixed(1),
+      limiar: +redThresholdDynamic.toFixed(1),
+      minDeltaR: +redMinJumpDynamic.toFixed(1),
       baselineState: "REANCHORING",
       triggerRule: null,
       rejectReason: "SHIFT"
@@ -2091,7 +2932,7 @@ function detectLaserImpulse(now) {
     return;
   }
 
-  if (adaptOn && highDeltaSeen && hitCount >= 1 && hitCount <= 1500) {
+  if (adaptOn && highDeltaSeen && hitCount >= 1 && hitCount <= shiftMaxHitsFb) {
     if (adapt.drHighStart === 0) {
       adapt.drHighStart = now;
     } else if (now - adapt.drHighStart > 220) {
@@ -2103,19 +2944,7 @@ function detectLaserImpulse(now) {
   }
 
   if (adapt.continuousLight || isModerateGlobalShift) {
-    const cKeep = 0.55;
-    const cAlpha = 0.45;
-    let cIdx = 0;
-    for (let y = 0; y < roiH; y += 2) {
-      const rowOff = y * rowStride;
-      for (let x = 0; x < roiW; x += 2) {
-        const idx = rowOff + (x * 4);
-        bg[cIdx] = bg[cIdx] * cKeep + data[idx] * cAlpha;
-        bg[cIdx + 1] = bg[cIdx + 1] * cKeep + data[idx + 1] * cAlpha;
-        bg[cIdx + 2] = bg[cIdx + 2] * cKeep + data[idx + 2] * cAlpha;
-        cIdx += 3;
-      }
-    }
+    adapt.accelNextFrame = true;
     if (isModerateGlobalShift && adapt.ambientInitialized) {
       adapt.ambientMeanR = adapt.ambientMeanR * 0.55 + frameMeanR * 0.45;
       adapt.ambientMeanG = adapt.ambientMeanG * 0.55 + frameMeanG * 0.45;
@@ -2131,8 +2960,8 @@ function detectLaserImpulse(now) {
       deltaR: +peakDeltaR.toFixed(1),
       deltaG: +peakDeltaG.toFixed(1),
       pureza: +peakPurity.toFixed(1),
-      limiar: +effThreshDyn.toFixed(1),
-      minDeltaR: +minDeltaRDyn.toFixed(1),
+      limiar: +redThresholdDynamic.toFixed(1),
+      minDeltaR: +redMinJumpDynamic.toFixed(1),
       baselineState: "REANCHORING",
       triggerRule: null,
       rejectReason: "SHIFT"
@@ -2146,8 +2975,8 @@ function detectLaserImpulse(now) {
       deltaR: +peakDeltaR.toFixed(1),
       deltaG: +peakDeltaG.toFixed(1),
       pureza: +peakPurity.toFixed(1),
-      limiar: +effThreshDyn.toFixed(1),
-      minDeltaR: +minDeltaRDyn.toFixed(1),
+      limiar: +redThresholdDynamic.toFixed(1),
+      minDeltaR: +redMinJumpDynamic.toFixed(1),
       baselineState: "TRACKING",
       triggerRule: null,
       rejectReason: "CONT"
@@ -2155,9 +2984,9 @@ function detectLaserImpulse(now) {
     return;
   }
 
-  if (hitCount >= 1 && hitCount <= 1500 && totalWeight > 0) {
+  if (hitCount >= 1 && hitCount <= shiftMaxHitsFb && totalWeight > 0) {
     const isDarkOnly = (redHitCount === 0 && satHitCount === 0);
-    const darkCoherenceOk = !isDarkOnly || darkHitCount >= 2 || peakDarkDeltaR >= (darkMinDeltaRDyn * 1.45);
+    const darkCoherenceOk = !isDarkOnly || darkHitCount >= 2 || peakDarkDeltaR >= (darkMinJumpDynamic * 1.45);
     if (!darkCoherenceOk) {
       state.laserWasActive = false;
       emitFallbackTelemetry({
@@ -2165,8 +2994,8 @@ function detectLaserImpulse(now) {
         deltaR: +peakDeltaR.toFixed(1),
         deltaG: +peakDeltaG.toFixed(1),
         pureza: +peakPurity.toFixed(1),
-        limiar: +darkMinDeltaRDyn.toFixed(1),
-        minDeltaR: +darkMinDeltaRDyn.toFixed(1),
+        limiar: +darkMinJumpDynamic.toFixed(1),
+        minDeltaR: +darkMinJumpDynamic.toFixed(1),
         baselineState: "TRACKING",
         triggerRule: null,
         rejectReason: "DARK_1PX"
@@ -2198,8 +3027,8 @@ function detectLaserImpulse(now) {
         deltaR: +peakDeltaR.toFixed(1),
         deltaG: +peakDeltaG.toFixed(1),
         pureza: +peakPurity.toFixed(1),
-        limiar: +(fbRule === "DARK" ? darkMinDeltaRDyn : effThreshDyn).toFixed(1),
-        minDeltaR: +(fbRule === "DARK" ? darkMinDeltaRDyn : minDeltaRDyn).toFixed(1),
+        limiar: +(fbRule === "DARK" ? darkMinJumpDynamic : redThresholdDynamic).toFixed(1),
+        minDeltaR: +(fbRule === "DARK" ? darkMinJumpDynamic : redMinJumpDynamic).toFixed(1),
         baselineState: "FROZEN",
         triggerRule: fbRule,
         rejectReason: null
@@ -2212,7 +3041,7 @@ function detectLaserImpulse(now) {
     fbRejectReason = "COOL";
   } else {
     state.laserWasActive = false;
-    if (hitCount > 1500) fbRejectReason = "SHIFT";
+    if (hitCount > shiftMaxHitsFb) fbRejectReason = "SHIFT";
     else if (propRejectedCount > 0) fbRejectReason = "PROP";
   }
 
@@ -2222,8 +3051,8 @@ function detectLaserImpulse(now) {
     deltaR: +peakDeltaR.toFixed(1),
     deltaG: +peakDeltaG.toFixed(1),
     pureza: +peakPurity.toFixed(1),
-    limiar: +effThreshDyn.toFixed(1),
-    minDeltaR: +minDeltaRDyn.toFixed(1),
+    limiar: +redThresholdDynamic.toFixed(1),
+    minDeltaR: +redMinJumpDynamic.toFixed(1),
     baselineState: frozen ? "FROZEN" : "TRACKING",
     triggerRule: null,
     rejectReason: fbRejectReason
@@ -2249,6 +3078,10 @@ function detectLaserImpulse(now) {
       adapt.noiseFloorDarkDeltaR = adapt.noiseFloorDarkDeltaR * k + (darkSumDeltaR / darkSampleCount) * a;
       adapt.noiseFloorDarkPurity = adapt.noiseFloorDarkPurity * k + (darkSumPurity / darkSampleCount) * a;
     }
+  }
+  if (canMeasureFbPerf) {
+    const tFb1 = typeof perfNowMs === "function" ? perfNowMs() : performance.now();
+    recordFrameBudgetMetric("laserWorkerMs", tFb1 - tFb0);
   }
 }
 
@@ -2313,8 +3146,14 @@ function rollbackRecentShots(windowMs = 250, reason = "rollback", refNow = perfo
 
   const lastShot = state.shots.length > 0 ? state.shots[state.shots.length - 1] : null;
   state.lastShotTimestamp = lastShot ? (Number(lastShot.timestamp) || 0) : 0;
+  if (state.frameBudget && state.frameBudget.events && removeCount > 0) {
+    state.frameBudget.events.hits = Math.max(0, (state.frameBudget.events.hits || 0) - removeCount);
+  }
 
   if (typeof syncSimpleShotUI === "function") syncSimpleShotUI(lastShot);
+  if (!window.TargetAnalytics && typeof document !== "undefined") {
+    document.body?.classList?.toggle?.("has-shots", state.shots.length > 0);
+  }
   if (typeof renderShotsTable === "function") renderShotsTable();
   if (typeof redrawTargetView === "function") redrawTargetView();
   if (typeof diagnosticsPanel !== "undefined" && diagnosticsPanel) {
@@ -2420,9 +3259,15 @@ function recordTargetPlaneShot(targetX, targetY, camX = targetX, camY = targetY,
     }
   }
   playHitBeep(shot.penaltyReason ? 950 : 1800, shot.penaltyReason ? 120 : 70);
+  if (typeof recordPerfEvent === "function") {
+    recordPerfEvent("HIT", "SHOT");
+  }
 
   syncSimpleShotUI(shot);
-  renderShotsTable();
+  if (!window.TargetAnalytics && typeof document !== "undefined") {
+    document.body?.classList?.toggle?.("has-shots", state.shots.length > 0);
+  }
+  renderShotsTable(shot);
 
   const penaltySuffix = shot.penaltyReason
     ? ` | ${shot.penaltyReason === "POS_TEMPO" ? "PÓS-TEMPO" : "COR ERRADA"} (${shot.points} pts)`
@@ -2479,6 +3324,45 @@ function getDesiredResolution() {
   return { width: w, height: h };
 }
 
+function computeCappedCanvasSize(srcW, srcH, maxSide = 640) {
+  const w = Math.max(1, Math.round(Number(srcW) || 640));
+  const h = Math.max(1, Math.round(Number(srcH) || 480));
+  const cap = Math.max(320, Math.round(Number(maxSide) || 640));
+  const longest = Math.max(w, h);
+  if (longest <= cap) {
+    return { width: w, height: h };
+  }
+  const scale = cap / longest;
+  return {
+    width: Math.max(2, Math.round(w * scale)),
+    height: Math.max(2, Math.round(h * scale))
+  };
+}
+
+function syncCameraCanvasDimensions(desiredRes) {
+  if (typeof cameraCanvas === "undefined" || !cameraCanvas) return false;
+  const fallbackRes = desiredRes || (typeof getDesiredResolution === "function" ? getDesiredResolution() : { width: 640, height: 480 });
+  const rawW = (typeof video !== "undefined" && video?.videoWidth) || fallbackRes.width || 640;
+  const rawH = (typeof video !== "undefined" && video?.videoHeight) || fallbackRes.height || 480;
+  const flags = state.perfFlags || {};
+  const capEnabled = flags.capCameraCanvas !== false;
+  const maxSide = flags.procMaxSide || 640;
+  const target = capEnabled ? computeCappedCanvasSize(rawW, rawH, maxSide) : { width: rawW, height: rawH };
+
+  if (cameraCanvas.width !== target.width || cameraCanvas.height !== target.height) {
+    cameraCanvas.width = target.width;
+    cameraCanvas.height = target.height;
+    if (state.markerCache) state.markerCache.clear();
+    state.lockedTargetImageData = null;
+    state.lockedTargetCacheValid = false;
+    if (typeof resetLaserBackground === "function") {
+      resetLaserBackground(false);
+    }
+    return true;
+  }
+  return false;
+}
+
 function syncZoomControlsDisabled(disabled) {
   if (cameraZoomSlider) cameraZoomSlider.disabled = Boolean(disabled);
   zoomPresetButtons.forEach(btn => {
@@ -2524,55 +3408,172 @@ async function applyCameraZoom(requestedZoom) {
   state.digitalZoom = Math.max(1.0, z / Math.max(1.0, hwZoom));
   state.markerCache.clear();
   state.autoLockStartTime = 0;
+  state.lockedTargetImageData = null;
+  state.lockedTargetCacheValid = false;
+  if (typeof syncCameraCanvasDimensions === "function") {
+    syncCameraCanvasDimensions();
+  }
+  if (typeof resetLaserBackground === "function") {
+    resetLaserBackground(false);
+  }
+}
+
+function measureRoiMeanLuminance() {
+  try {
+    if (typeof cameraCanvas === "undefined" || !cameraCanvas || !cameraCanvas.width || !cameraCanvas.height) {
+      return null;
+    }
+    const w = cameraCanvas.width;
+    const h = cameraCanvas.height;
+    const bounds = typeof getLaserRoiBounds === "function"
+      ? getLaserRoiBounds(w, h)
+      : { startX: 0, startY: 0, roiW: w, roiH: h };
+    if (!bounds || bounds.roiW <= 0 || bounds.roiH <= 0) return null;
+    const imgData = typeof extractLaserRoiImageData === "function"
+      ? extractLaserRoiImageData(bounds.startX, bounds.startY, bounds.roiW, bounds.roiH, w, h)
+      : null;
+    if (!imgData || !imgData.data) return null;
+    const data = imgData.data;
+    let sum = 0;
+    let count = 0;
+    const stride = bounds.roiW * 4;
+    for (let y = 0; y < bounds.roiH; y += 4) {
+      const rowOff = y * stride;
+      for (let x = 0; x < bounds.roiW; x += 4) {
+        const idx = rowOff + (x * 4);
+        sum += 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
+        count++;
+      }
+    }
+    return count > 0 ? (sum / count) : null;
+  } catch (_) {
+    return null;
+  }
 }
 
 async function applyCameraHardwareLock(locked) {
+  if (state.ispVerifyTimerId) {
+    clearTimeout(state.ispVerifyTimerId);
+    state.ispVerifyTimerId = null;
+  }
   if (!state.currentStream) return;
+  const safeMode = Boolean(state.perfFlags && state.perfFlags.safeIspLock);
+  let aeLockedOk = false;
+
   try {
     const track = state.currentStream.getVideoTracks()[0];
     if (!track || typeof track.getCapabilities !== "function") return;
-    const caps = track.getCapabilities();
+    const caps = track.getCapabilities() || {};
+    const settingsBefore = typeof track.getSettings === "function" ? (track.getSettings() || {}) : {};
     const adv = {};
 
-    if (Array.isArray(caps.focusMode)) {
-      if (locked && caps.focusMode.includes("manual")) {
+    if (locked) {
+      const lumBefore = safeMode ? measureRoiMeanLuminance() : null;
+
+      if (Array.isArray(caps.focusMode) && caps.focusMode.includes("manual")) {
         adv.focusMode = "manual";
-      } else if (!locked && caps.focusMode.includes("continuous")) {
+        if (safeMode && typeof settingsBefore.focusDistance === "number") {
+          adv.focusDistance = settingsBefore.focusDistance;
+        }
+      }
+      if (Array.isArray(caps.whiteBalanceMode) && caps.whiteBalanceMode.includes("manual")) {
+        adv.whiteBalanceMode = "manual";
+        if (safeMode && typeof settingsBefore.colorTemperature === "number") {
+          adv.colorTemperature = settingsBefore.colorTemperature;
+        }
+      }
+      if (Array.isArray(caps.exposureMode) && caps.exposureMode.includes("manual")) {
+        if (safeMode) {
+          // Nunca trava exposureMode em manual sem exposureTime valido
+          if (typeof settingsBefore.exposureTime === "number") {
+            adv.exposureMode = "manual";
+            adv.exposureTime = settingsBefore.exposureTime;
+            if (typeof settingsBefore.iso === "number") {
+              adv.iso = settingsBefore.iso;
+            }
+          }
+        } else if (state.exposureDimming > 0) {
+          adv.exposureMode = "manual";
+        }
+      }
+
+      if (Object.keys(adv).length > 0) {
+        await track.applyConstraints({ advanced: [adv] });
+      }
+
+      if (safeMode && adv.exposureMode === "manual") {
+        if (typeof setTimeout === "function" && typeof video !== "undefined" && video && video.readyState >= 2) {
+          await new Promise((resolve) => {
+            state.ispVerifyTimerId = setTimeout(() => {
+              state.ispVerifyTimerId = null;
+              resolve();
+            }, 120);
+          });
+        }
+        const settingsAfter = typeof track.getSettings === "function" ? (track.getSettings() || {}) : {};
+        const lumAfter = measureRoiMeanLuminance();
+        const lumaOk = lumBefore === null || lumAfter === null || Math.abs(lumAfter - lumBefore) <= 12;
+        if (settingsAfter.exposureMode === "manual" && lumaOk && state.isTargetLocked) {
+          aeLockedOk = true;
+        } else {
+          // Reverte para continuous se divergir ou driver ignorar
+          const revertAdv = {};
+          if (Array.isArray(caps.exposureMode) && caps.exposureMode.includes("continuous")) {
+            revertAdv.exposureMode = "continuous";
+          }
+          if (Array.isArray(caps.whiteBalanceMode) && caps.whiteBalanceMode.includes("continuous")) {
+            revertAdv.whiteBalanceMode = "continuous";
+          }
+          if (Array.isArray(caps.focusMode) && caps.focusMode.includes("continuous")) {
+            revertAdv.focusMode = "continuous";
+          }
+          if (Object.keys(revertAdv).length > 0) {
+            await track.applyConstraints({ advanced: [revertAdv] }).catch(() => {});
+          }
+          aeLockedOk = false;
+        }
+      } else if (!safeMode) {
+        const settingsAfter = typeof track.getSettings === "function" ? (track.getSettings() || {}) : {};
+        aeLockedOk = settingsAfter.exposureMode === "manual";
+      }
+    } else {
+      if (Array.isArray(caps.focusMode) && caps.focusMode.includes("continuous")) {
         adv.focusMode = "continuous";
       }
-    }
-    if (Array.isArray(caps.whiteBalanceMode)) {
-      if (locked && caps.whiteBalanceMode.includes("manual")) {
-        adv.whiteBalanceMode = "manual";
-      } else if (!locked && caps.whiteBalanceMode.includes("continuous")) {
+      if (Array.isArray(caps.whiteBalanceMode) && caps.whiteBalanceMode.includes("continuous")) {
         adv.whiteBalanceMode = "continuous";
       }
-    }
-    if (Array.isArray(caps.exposureMode) && state.exposureDimming > 0) {
-      if (locked && caps.exposureMode.includes("manual")) {
-        adv.exposureMode = "manual";
-      } else if (!locked && caps.exposureMode.includes("continuous")) {
+      if (Array.isArray(caps.exposureMode) && caps.exposureMode.includes("continuous")) {
         adv.exposureMode = "continuous";
       }
-    }
-
-    if (Object.keys(adv).length > 0) {
-      await track.applyConstraints({ advanced: [adv] });
+      if (Object.keys(adv).length > 0) {
+        await track.applyConstraints({ advanced: [adv] });
+      }
     }
   } catch (_) {}
 
   await applyHardwareExposure(locked ? state.exposureDimming : 0);
+  if (typeof updateCameraCapabilitiesSnapshot === "function") {
+    updateCameraCapabilitiesSnapshot(state.currentStream, Boolean(locked) && aeLockedOk);
+  }
+  if (locked && typeof resetLaserBackground === "function") {
+    resetLaserBackground(false);
+  }
 }
 
 async function _openCameraStream(deviceId, res, targetFps) {
-  const buildConstraints = (strictMinFps) => {
+  const useCropAndScale = (!state.perfFlags || state.perfFlags.cropAndScale !== false) && !state.cropAndScaleFallbackNone;
+  const buildConstraints = (strictMode) => {
     const videoCfg = {
       width: { ideal: res.width },
       height: { ideal: res.height },
-      frameRate: strictMinFps
+      frameRate: strictMode
         ? { ideal: targetFps, min: targetFps >= 30 ? 24 : 10 }
         : { ideal: targetFps }
     };
+    if (strictMode && useCropAndScale) {
+      videoCfg.resizeMode = { ideal: "crop-and-scale" };
+    }
     if (deviceId) {
       videoCfg.deviceId = { exact: deviceId };
     } else {
@@ -2591,11 +3592,32 @@ async function _openCameraStream(deviceId, res, targetFps) {
   }
 }
 
+async function verifyAndAdjustCropAndScale(stream, desiredRes) {
+  try {
+    const track = stream && stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
+    if (!track || typeof track.getSettings !== "function" || typeof track.applyConstraints !== "function") return;
+    const settings = track.getSettings() || {};
+    if (settings.resizeMode !== "crop-and-scale" || !settings.width || !settings.height || !desiredRes?.width || !desiredRes?.height) {
+      return;
+    }
+    const reqRatio = desiredRes.width / desiredRes.height;
+    const gotRatio = settings.width / settings.height;
+    const severelyCropped = Math.abs(gotRatio - reqRatio) > 0.45 || settings.width < Math.min(320, desiredRes.width * 0.5);
+    if (severelyCropped) {
+      state.cropAndScaleFallbackNone = true;
+      await track.applyConstraints({ resizeMode: "none" });
+    }
+  } catch (_) {}
+}
+
 function updateHardwareTelemetry(stream, targetFps) {
   const track = stream && stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
   const settings = track && typeof track.getSettings === "function" ? track.getSettings() : {};
   const hwFps = settings.frameRate ? Math.round(settings.frameRate) : 0;
   state.hwFrameRate = hwFps;
+  if (typeof updateCameraCapabilitiesSnapshot === "function") {
+    updateCameraCapabilitiesSnapshot(stream);
+  }
 
   const w = cameraCanvas.width || settings.width || 640;
   const h = cameraCanvas.height || settings.height || 480;
@@ -2703,13 +3725,31 @@ async function startCamera(deviceId = null) {
     if (videoTrack) {
       const trackSettings = typeof videoTrack.getSettings === "function" ? videoTrack.getSettings() : {};
       state.activeDeviceId = trackSettings.deviceId || deviceId || state.activeDeviceId;
+      videoTrack.onmute = () => {
+        if (!state.isStreaming) return;
+        state.cameraMutedInBackground = true;
+        if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+        if (typeof reopenCameraAfterBackground === "function") {
+          reopenCameraAfterBackground();
+        }
+      };
+      videoTrack.onunmute = () => {
+        state.cameraMutedInBackground = false;
+      };
       videoTrack.onended = () => {
         if (!state.isStreaming) return;
+        if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+          state.cameraEndedInBackground = true;
+          return;
+        }
         stopCamera();
         if (state.isTargetLocked) {
           state.isTargetLocked = false;
           state.homographyMatrix = null;
           state.targetCorners = null;
+          if (typeof document !== "undefined") {
+            document.body?.classList?.remove?.("is-target-locked");
+          }
           syncZoomControlsDisabled(false);
         }
         if (cameraPermissionGate) cameraPermissionGate.style.display = "flex";
@@ -2739,6 +3779,11 @@ async function startCamera(deviceId = null) {
     await video.play().catch(() => {});
 
     state.isStreaming = true;
+    state.appBackgroundPaused = false;
+    state.cameraMutedInBackground = false;
+    state.cameraEndedInBackground = false;
+    state.autoPerfEvalStartAt = perfNowMs();
+    state.autoPerfResolvedProfile = null;
     state.lastProcessedVideoTime = -1;
     state.lastRenderTimestamp = 0;
     state.lastFrameTime = performance.now();
@@ -2752,15 +3797,36 @@ async function startCamera(deviceId = null) {
       state.arucoMinValidRequestId = (state.arucoRequestSeq || 0) + 1;
       state.opticalWatchdogPending = false;
     }
-    state.laserWorkerBusy = false;
+    if (state.ispLockTimerId) {
+    clearTimeout(state.ispLockTimerId);
+    state.ispLockTimerId = null;
+  }
+  if (state.ispVerifyTimerId) {
+    clearTimeout(state.ispVerifyTimerId);
+    state.ispVerifyTimerId = null;
+  }
+  state.laserWorkerBusy = false;
+    if (state.frameBudget && state.frameBudget.videoFrames) {
+      state.frameBudget.videoFrames.lastPresentedFrames = null;
+    }
 
     if (cameraPermissionGate) cameraPermissionGate.style.display = "none";
     if (cameraLiveArea) cameraLiveArea.style.display = "flex";
+    if (typeof document !== "undefined") {
+      document.body?.classList?.add?.("is-camera-on");
+    }
 
     updateStatusBadge(true, "CAMERA ATIVA");
 
-    cameraCanvas.width = video.videoWidth || desiredRes.width;
-    cameraCanvas.height = video.videoHeight || desiredRes.height;
+    if (typeof verifyAndAdjustCropAndScale === "function") {
+      await verifyAndAdjustCropAndScale(stream, desiredRes);
+    }
+    if (typeof syncCameraCanvasDimensions === "function") {
+      syncCameraCanvasDimensions(desiredRes);
+    } else {
+      cameraCanvas.width = video.videoWidth || desiredRes.width;
+      cameraCanvas.height = video.videoHeight || desiredRes.height;
+    }
     updateHardwareTelemetry(stream, targetFps);
     await applyCameraZoom(state.zoomLevel || 1.0);
     syncZoomControlsDisabled(false);
@@ -2798,11 +3864,21 @@ async function applyCameraFpsProfile(newFps) {
     try {
       const track = state.currentStream.getVideoTracks()[0];
       if (track && typeof track.applyConstraints === "function") {
-        await track.applyConstraints({
+        const desiredRes = getDesiredResolution();
+        const constraints = {
+          width: { ideal: desiredRes.width },
+          height: { ideal: desiredRes.height },
           frameRate: newFps >= 30
             ? { ideal: newFps, min: Math.min(newFps, 24) }
             : { ideal: newFps, max: newFps }
-        });
+        };
+        if ((!state.perfFlags || state.perfFlags.cropAndScale !== false) && !state.cropAndScaleFallbackNone) {
+          constraints.resizeMode = { ideal: "crop-and-scale" };
+        }
+        await track.applyConstraints(constraints);
+        if (!state.isTargetLocked && typeof syncCameraCanvasDimensions === "function") {
+          syncCameraCanvasDimensions(desiredRes);
+        }
         updateHardwareTelemetry(state.currentStream, newFps);
         return;
       }
@@ -2859,21 +3935,45 @@ function stopCamera() {
     state.currentStream = null;
   }
   state.isStreaming = false;
+  if (typeof document !== "undefined") {
+    document.body?.classList?.remove?.("is-camera-on");
+  }
   state.renderLoopRunning = false;
   state.currentFps = 0;
   state.hwFrameRate = 0;
-  state.recycledArucoBuffer = null;
-  state.recycledLaserBuffer = null;
+  if (state.frameBudget && state.frameBudget.videoFrames) {
+    state.frameBudget.videoFrames.lastPresentedFrames = null;
+  }
   if (badgeFps) badgeFps.textContent = "0 FPS";
   if (cameraFpsVal) cameraFpsVal.textContent = `0 FPS (Alvo: ${state.targetFps || 15} FPS)`;
   updateStatusBadge(false, "AGUARDANDO");
 }
 
+const STATUS_BADGE_MAP = {
+  "AGUARDANDO": "DESLIGADA",
+  "CAMERA ATIVA": "ENQUADRAR",
+  "CÂMERA ATIVA": "ENQUADRAR",
+  "ALVO TRAVADO": "PRONTO",
+  "RECALIBRADO — PRONTO": "PRONTO",
+  "EM RODADA": "EM RODADA",
+  "RODADA EM CURSO": "EM RODADA"
+};
+
 function updateStatusBadge(active, text) {
-  badgeStatus.textContent = text;
+  if (!badgeStatus) return;
+  const raw = String(text || "").trim();
+  const isRoundActive = typeof document !== "undefined" && Boolean(document.body?.classList?.contains?.("is-round-active"));
+  let mapped = STATUS_BADGE_MAP[raw] || raw;
+  if (isRoundActive && active && (raw === "ALVO TRAVADO" || raw === "RECALIBRADO — PRONTO" || raw === "CAMERA ATIVA" || raw === "CÂMERA ATIVA")) {
+    mapped = "EM RODADA";
+  }
+  badgeStatus.textContent = mapped;
   if (statusDot) {
     statusDot.classList.toggle("online", Boolean(active));
   }
+}
+if (typeof window !== "undefined") {
+  window.updateStatusBadge = updateStatusBadge;
 }
 
 function applyViewMode(mode) {
@@ -2884,7 +3984,8 @@ function applyViewMode(mode) {
   }
 }
 
-function processCameraFrame(now, forceNewFrame = false) {
+function processCameraFrame(now, forceNewFrame = false, frameTs = now) {
+  if (state.appBackgroundPaused) return;
   if (video.paused && state.currentStream) {
     video.play().catch(() => {});
   }
@@ -2914,12 +4015,24 @@ function processCameraFrame(now, forceNewFrame = false) {
     if (cameraFpsVal) cameraFpsVal.textContent = `${state.currentFps} FPS (Alvo: ${targetFps} FPS)`;
     state.frameCount = 0;
     state.lastFrameTime = now;
+    if (typeof evaluateAutoPerfProfile === "function") {
+      evaluateAutoPerfProfile(now);
+    }
   }
 
   // So copia o frame completo quando buscando ArUcos ou com aba Camera aberta
+  if (!state.isTargetLocked && typeof syncCameraCanvasDimensions === "function") {
+    syncCameraCanvasDimensions();
+  }
   const needsFullCameraDraw = !state.isTargetLocked || document.body.classList.contains("tab-camera");
   if (needsFullCameraDraw) {
+    const canMeasureDraw = typeof recordFrameBudgetMetric === "function";
+    const tDraw0 = canMeasureDraw ? (typeof perfNowMs === "function" ? perfNowMs() : performance.now()) : 0;
     drawCameraView(cameraCtx, cameraCanvas.width, cameraCanvas.height);
+    if (canMeasureDraw) {
+      const tDraw1 = typeof perfNowMs === "function" ? perfNowMs() : performance.now();
+      recordFrameBudgetMetric("drawMs", tDraw1 - tDraw0);
+    }
   }
 
   if (!state.isTargetLocked) {
@@ -2930,7 +4043,7 @@ function processCameraFrame(now, forceNewFrame = false) {
     drawTargetTrackingOverlay();
   } else {
     runOpticalDriftWatchdog(now);
-    detectLaserImpulse(now);
+    detectLaserImpulse(now, frameTs);
   }
 }
 
@@ -2939,16 +4052,51 @@ function startVideoCaptureLoop() {
   const supportsRvfc = typeof video.requestVideoFrameCallback === "function";
 
   if (supportsRvfc) {
-    const onVideoFrame = (now) => {
+    const onVideoFrame = (now, metadata) => {
       if (!state.isStreaming) {
         state.renderLoopRunning = false;
         state.videoFrameCallbackId = null;
         return;
       }
-      try {
-        processCameraFrame(now, true);
-      } catch (err) {
-        console.error("Erro recuperado no videoFrameCallback:", err);
+      let isDuplicateRvfcFrame = false;
+      if (metadata && typeof metadata.presentedFrames === "number") {
+        if (state.lastVideoFrameMeta &&
+            state.lastVideoFrameMeta.presentedFrames === metadata.presentedFrames &&
+            state.lastVideoFrameMeta.mediaTime === metadata.mediaTime) {
+          isDuplicateRvfcFrame = true;
+        } else {
+          const fb = typeof ensureFrameBudgetState === "function" ? ensureFrameBudgetState() : state.frameBudget;
+          if (fb && fb.videoFrames) {
+            const vf = fb.videoFrames;
+            if (vf.lastPresentedFrames !== null && metadata.presentedFrames > vf.lastPresentedFrames) {
+              const delta = metadata.presentedFrames - vf.lastPresentedFrames;
+              vf.presentedTotal += 1;
+              if (delta > 1) {
+                vf.droppedTotal += (delta - 1);
+              }
+            } else if (vf.lastPresentedFrames === null) {
+              vf.presentedTotal += 1;
+            }
+            vf.lastPresentedFrames = metadata.presentedFrames;
+          }
+          state.lastVideoFrameMeta = {
+            presentedFrames: metadata.presentedFrames,
+            captureTime: metadata.captureTime,
+            expectedDisplayTime: metadata.expectedDisplayTime,
+            mediaTime: metadata.mediaTime
+          };
+        }
+      }
+      if (!isDuplicateRvfcFrame) {
+        const frameTs = (metadata && (typeof metadata.captureTime === "number"
+          ? metadata.captureTime
+          : (typeof metadata.expectedDisplayTime === "number" ? metadata.expectedDisplayTime : null))) || now;
+        state.lastVideoFrameTs = frameTs;
+        try {
+          processCameraFrame(now, true, frameTs);
+        } catch (err) {
+          console.error("Erro recuperado no videoFrameCallback:", err);
+        }
       }
       state.videoFrameCallbackId = video.requestVideoFrameCallback(onVideoFrame);
     };
@@ -3053,11 +4201,27 @@ const DEFAULT_IMU_CONFIG = {
   orientThreshold: 1.5
 };
 
+const _imuThresholdsScratch = {
+  accelLimit: 0.7,
+  gyroLimit: 6.0,
+  orientLimit: 1.5,
+  accelStable: 0.315,
+  gyroStable: 2.7
+};
+
 function getImuThresholds() {
   const cfg = state.imuConfig || DEFAULT_IMU_CONFIG;
   const accelLimit = Math.max(0.2, Math.min(3.0, Number(cfg.accelThreshold) || DEFAULT_IMU_CONFIG.accelThreshold));
   const gyroLimit = Math.max(1.5, Math.min(25.0, Number(cfg.gyroThreshold) || DEFAULT_IMU_CONFIG.gyroThreshold));
   const orientLimit = Math.max(0.5, Math.min(8.0, Number(cfg.orientThreshold) || DEFAULT_IMU_CONFIG.orientThreshold));
+  if (typeof _imuThresholdsScratch !== "undefined") {
+    _imuThresholdsScratch.accelLimit = accelLimit;
+    _imuThresholdsScratch.gyroLimit = gyroLimit;
+    _imuThresholdsScratch.orientLimit = orientLimit;
+    _imuThresholdsScratch.accelStable = Math.max(0.1, accelLimit * 0.45);
+    _imuThresholdsScratch.gyroStable = Math.max(0.8, gyroLimit * 0.45);
+    return _imuThresholdsScratch;
+  }
   return {
     accelLimit,
     gyroLimit,
@@ -3111,7 +4275,15 @@ function triggerImuMicroTremorPause(reason = "imu_micro_tremor") {
   state.imuMicroTremorTimerId = setTimeout(() => {
     state.imuMicroTremorTimerId = null;
     if (!state.isTargetLocked || state.isAutoRecalibrating) {
-      state.imuMicroTremorPaused = false;
+      if (state.ispLockTimerId) {
+    clearTimeout(state.ispLockTimerId);
+    state.ispLockTimerId = null;
+  }
+  if (state.ispVerifyTimerId) {
+    clearTimeout(state.ispVerifyTimerId);
+    state.ispVerifyTimerId = null;
+  }
+  state.imuMicroTremorPaused = false;
       return;
     }
     if (state.imuMotionStreak > 0 || state.arucoLossPaused) {
@@ -3130,8 +4302,18 @@ function triggerImuMicroTremorPause(reason = "imu_micro_tremor") {
     if (typeof rollbackRecentShots === "function") {
       rollbackRecentShots(250, "aruco_lost");
     }
-    state.imuMicroTremorPaused = false;
+    if (state.ispLockTimerId) {
+    clearTimeout(state.ispLockTimerId);
+    state.ispLockTimerId = null;
+  }
+  if (state.ispVerifyTimerId) {
+    clearTimeout(state.ispVerifyTimerId);
+    state.ispVerifyTimerId = null;
+  }
+  state.imuMicroTremorPaused = false;
     state.laserDetectionPaused = false;
+    state.opticalWatchdogForceNext = true;
+    state.opticalWatchdogLastCheck = 0;
     if (typeof diagnosticsPanel !== "undefined" && diagnosticsPanel) {
       diagnosticsPanel.textContent = "Estabilizado após micro-tremor. Detecção retomada.";
     }
@@ -3157,7 +4339,10 @@ function handleDeviceMotion(event) {
     const ry = Number(accG.y) || 0;
     const rz = Number(accG.z) || 0;
     if (!state.imuGravity.initialized) {
-      state.imuGravity = { x: rx, y: ry, z: rz, initialized: true };
+      state.imuGravity.x = rx;
+      state.imuGravity.y = ry;
+      state.imuGravity.z = rz;
+      state.imuGravity.initialized = true;
     } else {
       state.imuGravity.x = 0.85 * state.imuGravity.x + 0.15 * rx;
       state.imuGravity.y = 0.85 * state.imuGravity.y + 0.15 * ry;
@@ -3169,33 +4354,87 @@ function handleDeviceMotion(event) {
   }
 
   const linearAccelMag = Math.hypot(ax, ay, az);
-  const rot = event.rotationRate || {};
-  const rotRate = Math.max(
-    Math.abs(Number(rot.alpha) || 0),
-    Math.abs(Number(rot.beta) || 0),
-    Math.abs(Number(rot.gamma) || 0)
-  );
+  const rot = event.rotationRate;
+  const rotRate = rot
+    ? Math.max(
+        Math.abs(Number(rot.alpha) || 0),
+        Math.abs(Number(rot.beta) || 0),
+        Math.abs(Number(rot.gamma) || 0)
+      )
+    : 0;
 
   const { accelLimit, gyroLimit, accelStable, gyroStable } = getImuThresholds();
 
   const now = performance.now();
-  if (linearAccelMag < accelStable && rotRate < gyroStable) {
+  const useConfirm = Boolean(state.perfFlags && state.perfFlags.imuConfirmFilter);
+  let evalAccel = linearAccelMag;
+  let evalRot = rotRate;
+
+  if (useConfirm) {
+    if (!state.imuFilterInitialized) {
+      state.imuFilteredAccel = linearAccelMag;
+      state.imuFilteredRot = rotRate;
+      state.imuFilterInitialized = true;
+    } else {
+      state.imuFilteredAccel = 0.5 * state.imuFilteredAccel + 0.5 * linearAccelMag;
+      state.imuFilteredRot = 0.5 * state.imuFilteredRot + 0.5 * rotRate;
+    }
+    evalAccel = state.imuFilteredAccel;
+    evalRot = state.imuFilteredRot;
+  }
+
+  if (evalAccel < accelStable && evalRot < gyroStable) {
     if (state.imuStableSince === 0) state.imuStableSince = now;
   } else {
     state.imuStableSince = 0;
   }
 
   if (state.isTargetLocked && !state.isAutoRecalibrating) {
-    if (linearAccelMag > accelLimit || rotRate > gyroLimit) {
-      state.imuMotionStreak += 1;
-      if (state.imuMotionStreak === 1) {
-        triggerImuMicroTremorPause("imu_micro_tremor");
-      } else if (state.imuMotionStreak >= 2) {
+    if (useConfirm) {
+      const strongBump = linearAccelMag >= (accelLimit * 2.0) || rotRate >= (gyroLimit * 2.0);
+      const aboveThresh = evalAccel > accelLimit || evalRot > gyroLimit;
+      let confirmed = strongBump;
+
+      if (!confirmed && aboveThresh) {
+        if (!state.imuConfirmWindowStart || (now - state.imuConfirmWindowStart) > 80) {
+          state.imuConfirmWindowStart = now;
+          state.imuConfirmHits = 1;
+        } else {
+          state.imuConfirmHits = (state.imuConfirmHits || 0) + 1;
+        }
+        if (state.imuConfirmHits >= 2) {
+          confirmed = true;
+          state.imuConfirmHits = 0;
+          state.imuConfirmWindowStart = 0;
+        }
+      } else if (!aboveThresh && state.imuConfirmWindowStart && (now - state.imuConfirmWindowStart) > 80) {
+        state.imuConfirmHits = 0;
+        state.imuConfirmWindowStart = 0;
+      }
+
+      if (confirmed) {
+        state.imuMotionStreak += 1;
+        if (state.imuMotionStreak === 1) {
+          triggerImuMicroTremorPause("imu_micro_tremor");
+        } else if (state.imuMotionStreak >= 2) {
+          state.imuMotionStreak = 0;
+          onCameraMotionOrDriftDetected("imu_motion");
+        }
+      } else if (!aboveThresh && (!state.imuConfirmWindowStart || (now - state.imuConfirmWindowStart) > 80)) {
         state.imuMotionStreak = 0;
-        onCameraMotionOrDriftDetected("imu_motion");
       }
     } else {
-      state.imuMotionStreak = 0;
+      if (linearAccelMag > accelLimit || rotRate > gyroLimit) {
+        state.imuMotionStreak += 1;
+        if (state.imuMotionStreak === 1) {
+          triggerImuMicroTremorPause("imu_micro_tremor");
+        } else if (state.imuMotionStreak >= 2) {
+          state.imuMotionStreak = 0;
+          onCameraMotionOrDriftDetected("imu_motion");
+        }
+      } else {
+        state.imuMotionStreak = 0;
+      }
     }
   }
 }
@@ -3204,11 +4443,16 @@ function handleDeviceOrientation(event) {
   if (!state.imuMonitoringActive || !event) return;
   if (event.alpha === null && event.beta === null && event.gamma === null) return;
   state.imuHasData = true;
-  state.imuLatestOrientation = {
-    alpha: Number(event.alpha) || 0,
-    beta: Number(event.beta) || 0,
-    gamma: Number(event.gamma) || 0
-  };
+  const alpha = Number(event.alpha) || 0;
+  const beta = Number(event.beta) || 0;
+  const gamma = Number(event.gamma) || 0;
+  if (!state.imuLatestOrientation) {
+    state.imuLatestOrientation = { alpha, beta, gamma };
+  } else {
+    state.imuLatestOrientation.alpha = alpha;
+    state.imuLatestOrientation.beta = beta;
+    state.imuLatestOrientation.gamma = gamma;
+  }
 
   if (state.isTargetLocked && !state.isAutoRecalibrating && state.imuAnchor) {
     const dAlpha = normalizeAngleDeltaDeg(state.imuLatestOrientation.alpha, state.imuAnchor.alpha);
@@ -3237,17 +4481,55 @@ function stopImuMonitoring() {
   window.removeEventListener("deviceorientation", handleDeviceOrientation);
 }
 
-function evaluateOpticalDrift(detectedCorners) {
+function getEffectiveWatchdogIntervalMs(now = perfNowMs()) {
+  const baseInterval = state.opticalWatchdogIntervalMs || 800;
+  const adaptiveEnabled = !(state.perfFlags && state.perfFlags.adaptiveWatchdog === false);
+  const profileCfg = typeof getResolvedPerfProfileConfig === "function"
+    ? getResolvedPerfProfileConfig()
+    : { watchdogMaxMs: 1600 };
+  const maxAdaptiveMs = Math.max(baseInterval, Number(profileCfg.watchdogMaxMs) || 1600);
+  const imuStableMs = (state.imuHasData && state.imuStableSince > 0)
+    ? Math.max(0, now - state.imuStableSince)
+    : 0;
+  const imuAdaptiveInterval = (adaptiveEnabled && imuStableMs >= 2000) ? maxAdaptiveMs : baseInterval;
+  const adaptiveMin = (state.arucoPerf && state.arucoPerf.watchdogLastMs > 120)
+    ? Math.min(maxAdaptiveMs, Math.round(state.arucoPerf.watchdogLastMs * 6))
+    : 0;
+  const effectiveInterval = Math.max(baseInterval, imuAdaptiveInterval, adaptiveMin);
+  state.opticalWatchdogEffectiveIntervalMs = effectiveInterval;
+  return effectiveInterval;
+}
+
+function getWatchdogRollbackWindowMs() {
+  const adaptiveEnabled = !(state.perfFlags && state.perfFlags.adaptiveWatchdog === false);
+  if (!adaptiveEnabled) return 250;
+  const eff = Number(state.opticalWatchdogEffectiveIntervalMs) || Number(state.opticalWatchdogIntervalMs) || 800;
+  return Math.max(250, eff + 100);
+}
+
+function evaluateOpticalDrift(detectedCorners, options = null) {
   if (!state.isTargetLocked || state.isAutoRecalibrating || !state.targetCorners) return;
   if (state.targetCorners.modelName === "CALIBRACAO MANUAL") return;
 
+  const isAtlas = Boolean(options && options.isAtlas);
+  const rbWindow = typeof getWatchdogRollbackWindowMs === "function" ? getWatchdogRollbackWindowMs() : 250;
+
   if (!detectedCorners || !detectedCorners.tl || !detectedCorners.tr || !detectedCorners.br || !detectedCorners.bl) {
+    if (isAtlas) {
+      state.opticalWatchdogAtlasFailStreak = (state.opticalWatchdogAtlasFailStreak || 0) + 1;
+      if (state.opticalWatchdogAtlasFailStreak >= 2) {
+        state.opticalWatchdogAtlasFallback = true;
+        state.opticalWatchdogForceNext = true;
+        state.opticalWatchdogLastCheck = 0;
+      }
+    }
     // Menos de 4 ArUcos visíveis: ignora silenciosamente (sem pausar laser nem recalibrar)
     state.opticalWatchdogDriftStreak = 0;
     state.arucoLossStreak = 0;
     return;
   }
 
+  state.opticalWatchdogAtlasFailStreak = 0;
   const ref = state.targetCorners;
   const keys = ["tl", "tr", "br", "bl"];
   let sumDist = 0;
@@ -3262,7 +4544,7 @@ function evaluateOpticalDrift(detectedCorners) {
     state.arucoLossPaused = true;
     state.laserDetectionPaused = true;
     if (typeof rollbackRecentShots === "function") {
-      rollbackRecentShots(250, "optical_drift");
+      rollbackRecentShots(rbWindow, "optical_drift");
     }
     if (state.opticalWatchdogDriftStreak >= 2) {
       state.opticalWatchdogDriftStreak = 0;
@@ -3272,8 +4554,18 @@ function evaluateOpticalDrift(detectedCorners) {
     return;
   }
 
+  state.opticalWatchdogLastValidAt = typeof perfNowMs === "function" ? perfNowMs() : Date.now();
   state.opticalWatchdogDriftStreak = 0;
   state.arucoLossStreak = 0;
+  if (state.awaitingWatchdogResume) {
+    state.awaitingWatchdogResume = false;
+    if (!state.imuMicroTremorPaused && !state.arucoLossPaused) {
+      state.laserDetectionPaused = false;
+    }
+    if (typeof diagnosticsPanel !== "undefined" && diagnosticsPanel) {
+      diagnosticsPanel.textContent = "Câmera retomada e alvo verificado pelo watchdog. Laser rearmado.";
+    }
+  }
   if (state.arucoLossPaused) {
     state.arucoLossPaused = false;
     if (typeof resetLaserBackground === "function") {
@@ -3287,7 +4579,7 @@ function evaluateOpticalDrift(detectedCorners) {
       } catch (_) {}
     }
     if (typeof rollbackRecentShots === "function") {
-      rollbackRecentShots(250, "aruco_lost");
+      rollbackRecentShots(rbWindow, "aruco_lost");
     }
     if (!state.imuMicroTremorPaused) {
       state.laserDetectionPaused = false;
@@ -3304,6 +4596,155 @@ function evaluateOpticalDrift(detectedCorners) {
   }
 }
 
+function computeWatchdogAtlasLayout(markerBoxes, fullW, fullH) {
+  if (!Array.isArray(markerBoxes) || markerBoxes.length !== 4 || fullW <= 0 || fullH <= 0) {
+    return null;
+  }
+  const gap = 8;
+  const rawTiles = [];
+  for (const box of markerBoxes) {
+    if (!box) return null;
+    const bw = Math.max(12, Number(box.maxX) - Number(box.minX));
+    const bh = Math.max(12, Number(box.maxY) - Number(box.minY));
+    // Desconta o pad=8 de cada lado adicionado por _extractMarkerBoxes (+16px)
+    const rawSide = Math.max(12, Math.max(bw - 16, bh - 16));
+    const side = Math.max(48, Math.min(rawSide + Math.min(40, Math.round(rawSide * 0.7)), Math.min(fullW, fullH, 200)));
+    const sw = Math.max(24, Math.min(fullW, side));
+    const sh = Math.max(24, Math.min(fullH, side));
+    const cx = (Number(box.minX) + Number(box.maxX)) * 0.5;
+    const cy = (Number(box.minY) + Number(box.maxY)) * 0.5;
+    const sx = Math.max(0, Math.min(fullW - sw, Math.round(cx - sw * 0.5)));
+    const sy = Math.max(0, Math.min(fullH - sh, Math.round(cy - sh * 0.5)));
+    rawTiles.push({ sx, sy, sw, sh });
+  }
+  const col0W = Math.max(rawTiles[0].sw, rawTiles[2].sw);
+  const col1W = Math.max(rawTiles[1].sw, rawTiles[3].sw);
+  const row0H = Math.max(rawTiles[0].sh, rawTiles[1].sh);
+  const row1H = Math.max(rawTiles[2].sh, rawTiles[3].sh);
+  const width = col0W + col1W + gap * 3;
+  const height = row0H + row1H + gap * 3;
+  // Se o atlas exceder 65% da area do frame inteiro, nao vale a pena usar atlas
+  if ((width * height) >= (fullW * fullH * 0.65)) {
+    return null;
+  }
+  const positions = [
+    { dx: gap, dy: gap },
+    { dx: gap * 2 + col0W, dy: gap },
+    { dx: gap, dy: gap * 2 + row0H },
+    { dx: gap * 2 + col0W, dy: gap * 2 + row0H }
+  ];
+  const tiles = rawTiles.map((t, idx) => ({
+    sx: t.sx,
+    sy: t.sy,
+    sw: t.sw,
+    sh: t.sh,
+    dx: positions[idx].dx,
+    dy: positions[idx].dy,
+    dw: t.sw,
+    dh: t.sh
+  }));
+  return { fullWidth: fullW, fullHeight: fullH, width, height, tiles };
+}
+
+function remapWatchdogAtlasMarkers(rawMarkers, atlasLayout) {
+  if (!atlasLayout || !Array.isArray(atlasLayout.tiles) || atlasLayout.tiles.length === 0) {
+    return rawMarkers;
+  }
+  const mapped = [];
+  for (const m of rawMarkers) {
+    if (!m || !m.center) continue;
+    const cx = m.center.x;
+    const cy = m.center.y;
+    const tile = atlasLayout.tiles.find(t =>
+      cx >= t.dx && cx <= (t.dx + t.dw) &&
+      cy >= t.dy && cy <= (t.dy + t.dh)
+    );
+    if (!tile) continue;
+    const scaleX = tile.dw > 0 ? (tile.sw / tile.dw) : 1;
+    const scaleY = tile.dh > 0 ? (tile.sh / tile.dh) : 1;
+    const scaleAvg = (scaleX + scaleY) * 0.5;
+    mapped.push({
+      ...m,
+      avgSide: (m.avgSide || 0) * scaleAvg,
+      center: {
+        x: tile.sx + (cx - tile.dx) * scaleX,
+        y: tile.sy + (cy - tile.dy) * scaleY
+      },
+      corners: Array.isArray(m.corners)
+        ? m.corners.map(c => ({
+            x: tile.sx + (c.x - tile.dx) * scaleX,
+            y: tile.sy + (c.y - tile.dy) * scaleY
+          }))
+        : []
+    });
+  }
+  return mapped;
+}
+
+function captureOpticalWatchdogPayload(w, h) {
+  const atlasEnabled = Boolean(state.perfFlags && state.perfFlags.atlasWatchdog) && !state.opticalWatchdogAtlasFallback;
+  const boxes = state.targetCorners && Array.isArray(state.targetCorners.markerBoxes)
+    ? state.targetCorners.markerBoxes
+    : null;
+  const atlasLayout = atlasEnabled ? computeWatchdogAtlasLayout(boxes, w, h) : null;
+
+  if (atlasLayout) {
+    if (watchdogCanvas.width !== atlasLayout.width || watchdogCanvas.height !== atlasLayout.height) {
+      watchdogCanvas.width = atlasLayout.width;
+      watchdogCanvas.height = atlasLayout.height;
+    }
+    watchdogCtx.fillStyle = "#e5e7eb";
+    watchdogCtx.fillRect(0, 0, atlasLayout.width, atlasLayout.height);
+
+    const hasFreshCameraCanvas = !state.isTargetLocked || (typeof document !== "undefined" && document.body && document.body.classList.contains("tab-camera"));
+    const useVideoDirect = !hasFreshCameraCanvas && typeof video !== "undefined" && video && video.readyState >= 2 && typeof getDigitalZoomSourceRect === "function";
+
+    if (useVideoDirect) {
+      const { visX, visY, visW, visH } = getDigitalZoomSourceRect();
+      for (const tile of atlasLayout.tiles) {
+        const srcY = visY + (tile.sy / h) * visH;
+        const srcW = (tile.sw / w) * visW;
+        const srcH = (tile.sh / h) * visH;
+        if (state.isFlipped) {
+          const srcX = visX + ((w - (tile.sx + tile.sw)) / w) * visW;
+          watchdogCtx.save();
+          watchdogCtx.translate(tile.dx + tile.dw, tile.dy);
+          watchdogCtx.scale(-1, 1);
+          watchdogCtx.drawImage(video, srcX, srcY, srcW, srcH, 0, 0, tile.dw, tile.dh);
+          watchdogCtx.restore();
+        } else {
+          const srcX = visX + (tile.sx / w) * visW;
+          watchdogCtx.drawImage(video, srcX, srcY, srcW, srcH, tile.dx, tile.dy, tile.dw, tile.dh);
+        }
+      }
+    } else {
+      for (const tile of atlasLayout.tiles) {
+        watchdogCtx.drawImage(cameraCanvas, tile.sx, tile.sy, tile.sw, tile.sh, tile.dx, tile.dy, tile.dw, tile.dh);
+      }
+    }
+
+    state.opticalWatchdogLastMode = "atlas";
+    state.opticalWatchdogLastAtlasSize = { width: atlasLayout.width, height: atlasLayout.height };
+    state.opticalWatchdogAtlasChecks = (state.opticalWatchdogAtlasChecks || 0) + 1;
+    return {
+      imgData: watchdogCtx.getImageData(0, 0, atlasLayout.width, atlasLayout.height),
+      width: atlasLayout.width,
+      height: atlasLayout.height,
+      atlasLayout
+    };
+  }
+
+  state.opticalWatchdogLastMode = "full";
+  state.opticalWatchdogLastAtlasSize = null;
+  state.opticalWatchdogFullChecks = (state.opticalWatchdogFullChecks || 0) + 1;
+  return {
+    imgData: captureOpticalWatchdogImageData(w, h),
+    width: w,
+    height: h,
+    atlasLayout: null
+  };
+}
+
 function captureOpticalWatchdogImageData(w, h) {
   const hasFreshCameraCanvas = !state.isTargetLocked || document.body.classList.contains("tab-camera");
   if (!hasFreshCameraCanvas && typeof video !== "undefined" && video && video.readyState >= 2) {
@@ -3318,15 +4759,14 @@ function captureOpticalWatchdogImageData(w, h) {
 }
 
 function runOpticalDriftWatchdog(now) {
-  if (!state.isTargetLocked || state.isAutoRecalibrating || state.manualCalibrationMode) return;
+  if (state.appBackgroundPaused || !state.isTargetLocked || state.isAutoRecalibrating || state.manualCalibrationMode) return;
   if (state.targetCorners?.modelName === "CALIBRACAO MANUAL") return;
 
-  const baseInterval = state.opticalWatchdogIntervalMs || 800;
-  const adaptiveMin = (state.arucoPerf && state.arucoPerf.watchdogLastMs > 120)
-    ? Math.min(1600, Math.round(state.arucoPerf.watchdogLastMs * 6))
-    : 0;
-  const effectiveInterval = Math.max(baseInterval, adaptiveMin);
-  if (now - state.opticalWatchdogLastCheck < effectiveInterval) return;
+  const forceCheck = Boolean(state.opticalWatchdogForceNext);
+  const effectiveInterval = typeof getEffectiveWatchdogIntervalMs === "function"
+    ? getEffectiveWatchdogIntervalMs(now)
+    : Math.max(state.opticalWatchdogIntervalMs || 800, (state.arucoPerf && state.arucoPerf.watchdogLastMs > 120) ? Math.min(1600, Math.round(state.arucoPerf.watchdogLastMs * 6)) : 0);
+  if (!forceCheck && (now - state.opticalWatchdogLastCheck < effectiveInterval)) return;
 
   const w = cameraCanvas.width;
   const h = cameraCanvas.height;
@@ -3340,31 +4780,31 @@ function runOpticalDriftWatchdog(now) {
         return;
       }
     }
+    state.opticalWatchdogForceNext = false;
     state.opticalWatchdogLastCheck = now;
     state.arucoWorkerBusy = true;
     state.opticalWatchdogPending = true;
     try {
       const tCap0 = tsNow;
-      const imgData = captureOpticalWatchdogImageData(w, h);
+      const cap = typeof captureOpticalWatchdogPayload === "function"
+        ? captureOpticalWatchdogPayload(w, h)
+        : { imgData: captureOpticalWatchdogImageData(w, h), width: w, height: h, atlasLayout: null };
       const tCap1 = perfNowMs();
-      const reusedBuf = copyIntoRecycledBuffer(state.recycledArucoBuffer, imgData.data);
-      const tPrep1 = perfNowMs();
       if (state.arucoPerf) {
         state.arucoPerf.lastCaptureMs = +(tCap1 - tCap0).toFixed(2);
-        state.arucoPerf.lastBufferPrepMs = +(tPrep1 - tCap1).toFixed(2);
+        state.arucoPerf.lastBufferPrepMs = 0;
       }
-      state.recycledArucoBuffer = null;
-      const buf = reusedBuf || imgData.data.buffer;
+      const buf = cap.imgData.data.buffer;
       const requestId = (state.arucoRequestSeq || 0) + 1;
       state.arucoRequestSeq = requestId;
       state.arucoInFlightId = requestId;
-      state.arucoInFlightAt = tPrep1;
+      state.arucoInFlightAt = tCap1;
       arucoWorker.postMessage({
         type: "detect",
         payload: {
           buffer: buf,
-          width: w,
-          height: h,
+          width: cap.width,
+          height: cap.height,
           targetSize: 640,
           markerCache: [],
           markerCacheTtlMs: state.markerCacheTtlMs,
@@ -3372,7 +4812,8 @@ function runOpticalDriftWatchdog(now) {
           requestId,
           mode: "watchdog",
           expectedDictionary: state.targetCorners ? state.targetCorners.dictionary : null,
-          sentAt: tPrep1
+          atlasLayout: cap.atlasLayout,
+          sentAt: tCap1
         }
       }, [buf]);
     } catch (_) {
@@ -3380,19 +4821,34 @@ function runOpticalDriftWatchdog(now) {
       state.arucoInFlightId = 0;
       state.opticalWatchdogPending = false;
     }
-  } else if (state.arucoDetector) {
+  } else {
+    const detector = typeof ensureMainThreadArucoDetector === "function"
+      ? ensureMainThreadArucoDetector()
+      : state.arucoDetector;
+    if (!detector) return;
+    state.opticalWatchdogForceNext = false;
     state.opticalWatchdogLastCheck = now;
     const tCap0 = tsNow;
-    const imgData = captureOpticalWatchdogImageData(w, h);
+    const cap = typeof captureOpticalWatchdogPayload === "function"
+      ? captureOpticalWatchdogPayload(w, h)
+      : { imgData: captureOpticalWatchdogImageData(w, h), width: w, height: h, atlasLayout: null };
     const tDet0 = perfNowMs();
-    const rawMarkers = state.arucoDetector.detectMarkersDownsampled(imgData.data, w, h, 640);
+    let rawMarkers = cap.atlasLayout
+      ? detector.detectMarkers(cap.imgData.data, cap.width, cap.height)
+      : detector.detectMarkersDownsampled(cap.imgData.data, w, h, 640);
+    if (cap.atlasLayout && typeof remapWatchdogAtlasMarkers === "function") {
+      rawMarkers = remapWatchdogAtlasMarkers(rawMarkers, cap.atlasLayout);
+    }
     const detectedCorners = identifyTargetCorners(rawMarkers);
     const tDet1 = perfNowMs();
     if (state.arucoPerf) {
       state.arucoPerf.lastCaptureMs = +(tDet0 - tCap0).toFixed(2);
       state.arucoPerf.watchdogLastMs = +(tDet1 - tCap0).toFixed(2);
     }
-    evaluateOpticalDrift(detectedCorners);
+    if (typeof recordFrameBudgetMetric === "function") {
+      recordFrameBudgetMetric("watchdogMs", tDet1 - tCap0);
+    }
+    evaluateOpticalDrift(detectedCorners, { isAtlas: Boolean(cap.atlasLayout) });
   }
 }
 
@@ -3413,6 +4869,14 @@ function clearAutoRecalibTimers() {
     clearTimeout(state.burstGuardTimerId);
     state.burstGuardTimerId = null;
   }
+  if (state.ispLockTimerId) {
+    clearTimeout(state.ispLockTimerId);
+    state.ispLockTimerId = null;
+  }
+  if (state.ispVerifyTimerId) {
+    clearTimeout(state.ispVerifyTimerId);
+    state.ispVerifyTimerId = null;
+  }
   state.imuMicroTremorPaused = false;
 }
 
@@ -3432,10 +4896,13 @@ function onCameraMotionOrDriftDetected(reason = "motion") {
   state.arucoLossStreak = 0;
   state.imuStableSince = 0;
 
-  if (typeof rollbackRecentShots === "function") {
-    rollbackRecentShots(250, reason);
-  }
   const extReason = String(reason || "").startsWith("imu") ? "IMU" : "OPTICAL_DRIFT";
+  const rbWindow = extReason === "OPTICAL_DRIFT" && typeof getWatchdogRollbackWindowMs === "function"
+    ? getWatchdogRollbackWindowMs()
+    : 250;
+  if (typeof rollbackRecentShots === "function") {
+    rollbackRecentShots(rbWindow, reason);
+  }
   if (typeof emitPlotterExternalEvent === "function") {
     emitPlotterExternalEvent("BLOCKED", extReason, typeof perfNowMs === "function" ? perfNowMs() : performance.now());
   } else if (state.laserPlotterOpen && typeof window !== "undefined" && window.LaserPlotter?.recordExternalEvent) {
@@ -3468,9 +4935,13 @@ function onCameraMotionOrDriftDetected(reason = "motion") {
 
     // Destrava homografia antiga e inicia recalibracao automatica ArUco
     state.isTargetLocked = false;
+    if (typeof document !== "undefined") {
+      document.body?.classList?.remove?.("is-target-locked");
+    }
     state.targetCorners = null;
     state.homographyMatrix = null;
     state.lockedTargetImageData = null;
+    state.lockedTargetCacheValid = false;
     state.detectedMarkers = [];
     state.markerCache.clear();
     state.autoLockStartTime = 0;
@@ -3542,12 +5013,194 @@ if (typeof window !== "undefined") {
   window.addEventListener("beforeunload", () => { ScreenKeepAwake.releaseWakeLock(); });
   window.addEventListener("pagehide", () => { ScreenKeepAwake.releaseWakeLock(); });
 }
+async function reopenCameraAfterBackground() {
+  if (state.cameraRecoveryInFlight) return false;
+  state.cameraRecoveryInFlight = true;
+  const preserveLock = state.isTargetLocked;
+  const savedCorners = state.targetCorners;
+  const savedH = state.homographyMatrix;
+  const targetFps = state.targetFps || 15;
+  const desiredRes = typeof getDesiredResolution === "function" ? getDesiredResolution() : { width: 640, height: 480 };
+  try {
+    if (state.currentStream && typeof state.currentStream.getTracks === "function") {
+      state.currentStream.getTracks().forEach((t) => {
+        t.onended = null;
+        t.onmute = null;
+        t.onunmute = null;
+        try { t.stop(); } catch (_) {}
+      });
+    }
+    const stream = await _openCameraStream(state.activeDeviceId || cameraSelect?.value || null, desiredRes, targetFps);
+    state.currentStream = stream;
+    const videoTrack = stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
+    if (videoTrack) {
+      const settings = typeof videoTrack.getSettings === "function" ? videoTrack.getSettings() : {};
+      state.activeDeviceId = settings.deviceId || state.activeDeviceId;
+      videoTrack.onmute = () => {
+        if (!state.isStreaming) return;
+        state.cameraMutedInBackground = true;
+        if (typeof document !== "undefined" && document.visibilityState !== "hidden") {
+          reopenCameraAfterBackground();
+        }
+      };
+      videoTrack.onended = () => {
+        if (!state.isStreaming) return;
+        if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+          state.cameraEndedInBackground = true;
+        }
+      };
+    }
+    if (typeof video !== "undefined" && video) {
+      video.srcObject = stream;
+      if (typeof video.play === "function") await video.play().catch(() => {});
+    }
+    state.isStreaming = true;
+    if (typeof document !== "undefined") {
+      document.body?.classList?.add?.("is-camera-on");
+    }
+    state.cameraMutedInBackground = false;
+    state.cameraEndedInBackground = false;
+    if (typeof verifyAndAdjustCropAndScale === "function") {
+      await verifyAndAdjustCropAndScale(stream, desiredRes);
+    }
+    if (typeof syncCameraCanvasDimensions === "function") {
+      syncCameraCanvasDimensions(desiredRes);
+    }
+    if (typeof updateHardwareTelemetry === "function") {
+      updateHardwareTelemetry(stream, targetFps);
+    }
+    if (preserveLock) {
+      state.isTargetLocked = true;
+      state.targetCorners = savedCorners;
+      state.homographyMatrix = savedH;
+      if (typeof document !== "undefined") {
+        document.body?.classList?.add?.("is-target-locked");
+      }
+      state.awaitingWatchdogResume = true;
+      state.opticalWatchdogForceNext = true;
+      state.opticalWatchdogLastCheck = 0;
+    }
+    if (typeof resetLaserBackground === "function") {
+      resetLaserBackground(true);
+    }
+    if (!state.renderLoopRunning && typeof startVideoCaptureLoop === "function") {
+      startVideoCaptureLoop();
+    }
+    return true;
+  } catch (err) {
+    console.warn("Falha ao reabrir camera apos background:", err);
+    return false;
+  } finally {
+    state.cameraRecoveryInFlight = false;
+  }
+}
+
+async function handleAppVisibilityChange() {
+  if (typeof document === "undefined") return;
+  if (document.visibilityState === "hidden") {
+    state.appBackgroundPaused = true;
+    state.wasStreamingBeforeBackground = Boolean(state.isStreaming || state.currentStream);
+    stopImuMonitoring();
+    if (typeof invalidatePendingArucoRequests === "function") {
+      invalidatePendingArucoRequests();
+    }
+    return;
+  }
+
+  // Retomada (visibilityState === "visible")
+  state.appBackgroundPaused = false;
+  if (typeof ScreenKeepAwake !== "undefined" && (ScreenKeepAwake.keepAwakeDesired || state.isStreaming || state.wasStreamingBeforeBackground)) {
+    ScreenKeepAwake.requestWakeLock();
+  }
+  if (typeof sendUserHeartbeat === "function") {
+    sendUserHeartbeat();
+  }
+  if (state.isTargetLocked) {
+    startImuMonitoring();
+  }
+
+  const stream = state.currentStream;
+  const activeTrack = stream && typeof stream.getVideoTracks === "function" ? stream.getVideoTracks()[0] : null;
+  const needsReopen = (state.wasStreamingBeforeBackground || state.isStreaming) &&
+    (!activeTrack || activeTrack.readyState === "ended" || activeTrack.muted || state.cameraEndedInBackground || state.cameraMutedInBackground);
+
+  if (state.isTargetLocked) {
+    state.awaitingWatchdogResume = true;
+    state.opticalWatchdogForceNext = true;
+    state.opticalWatchdogLastCheck = 0;
+  }
+
+  if (needsReopen) {
+    await reopenCameraAfterBackground();
+  } else if (state.isStreaming || state.wasStreamingBeforeBackground) {
+    if (typeof video !== "undefined" && video && video.paused && typeof video.play === "function") {
+      await video.play().catch(() => {});
+    }
+    if (typeof resetLaserBackground === "function") {
+      resetLaserBackground(true);
+    }
+    if (!state.renderLoopRunning && typeof startVideoCaptureLoop === "function") {
+      startVideoCaptureLoop();
+    }
+  }
+}
+
 if (typeof document !== "undefined") {
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && (ScreenKeepAwake.keepAwakeDesired || state.isStreaming)) {
-      ScreenKeepAwake.requestWakeLock();
-    }
+    handleAppVisibilityChange();
   });
+}
+
+let manualHintTimerId = null;
+let targetLockNoticeTimerId = null;
+let targetGuardNoticeTimerId = null;
+
+function clearManualCalibrateHint() {
+  if (manualHintTimerId) {
+    clearTimeout(manualHintTimerId);
+    manualHintTimerId = null;
+  }
+  btnManualCalibrate?.classList?.remove("btn-hint-highlight");
+}
+
+function scheduleManualCalibrateHint() {
+  clearManualCalibrateHint();
+  if (!state.arucoCalibrationArmed || state.isTargetLocked || state.manualCalibrationMode) return;
+  manualHintTimerId = setTimeout(() => {
+    manualHintTimerId = null;
+    if (state.arucoCalibrationArmed && !state.isTargetLocked && state.isStreaming && !state.manualCalibrationMode) {
+      btnManualCalibrate?.classList?.add("btn-hint-highlight");
+    }
+  }, 8000);
+}
+
+function showTargetLockNotice() {
+  if (!targetLockNotice) return;
+  if (targetLockNoticeTimerId) {
+    clearTimeout(targetLockNoticeTimerId);
+  }
+  targetLockNotice.textContent = "Alvo travado";
+  targetLockNotice.hidden = false;
+  targetLockNoticeTimerId = setTimeout(() => {
+    targetLockNoticeTimerId = null;
+    if (targetLockNotice) targetLockNotice.hidden = true;
+  }, 2600);
+}
+
+function showTargetGuardNotice(msg) {
+  const text = msg || "Trave o alvo antes de iniciar";
+  if (diagnosticsPanel) diagnosticsPanel.textContent = text;
+  if (targetGuardNotice) {
+    if (targetGuardNoticeTimerId) {
+      clearTimeout(targetGuardNoticeTimerId);
+    }
+    targetGuardNotice.textContent = text;
+    targetGuardNotice.hidden = false;
+    targetGuardNoticeTimerId = setTimeout(() => {
+      targetGuardNoticeTimerId = null;
+      if (targetGuardNotice) targetGuardNotice.hidden = true;
+    }, 3500);
+  }
 }
 
 function syncArucoCalibrationButtonUI() {
@@ -3565,9 +5218,23 @@ function shutdownCamera() {
   window.TargetAnalytics?.stopCurrentRound();
   stopImuMonitoring();
   clearAutoRecalibTimers();
+  clearManualCalibrateHint();
+  if (targetLockNoticeTimerId) {
+    clearTimeout(targetLockNoticeTimerId);
+    targetLockNoticeTimerId = null;
+  }
+  if (targetLockNotice) targetLockNotice.hidden = true;
+  if (targetGuardNoticeTimerId) {
+    clearTimeout(targetGuardNoticeTimerId);
+    targetGuardNoticeTimerId = null;
+  }
+  if (targetGuardNotice) targetGuardNotice.hidden = true;
   invalidatePendingArucoRequests();
   state.arucoCalibrationArmed = false;
   state.isTargetLocked = false;
+  if (typeof document !== "undefined") {
+    document.body?.classList?.remove?.("is-target-locked", "is-camera-on");
+  }
   state.isAutoRecalibrating = false;
   state.laserDetectionPaused = false;
   state.imuAnchor = null;
@@ -3581,6 +5248,14 @@ function shutdownCamera() {
     clearTimeout(state.imuMicroTremorTimerId);
     state.imuMicroTremorTimerId = null;
   }
+  if (state.ispLockTimerId) {
+    clearTimeout(state.ispLockTimerId);
+    state.ispLockTimerId = null;
+  }
+  if (state.ispVerifyTimerId) {
+    clearTimeout(state.ispVerifyTimerId);
+    state.ispVerifyTimerId = null;
+  }
   state.imuMicroTremorPaused = false;
   state.imuMotionStreak = 0;
   state.arucoLossPaused = false;
@@ -3593,7 +5268,7 @@ function shutdownCamera() {
   if (cameraPermissionGate) cameraPermissionGate.style.display = "flex";
   if (cameraArucoState) cameraArucoState.textContent = "CÂMERA DESLIGADA";
   if (guideInstruction) {
-    guideInstruction.textContent = "ENQUADRE O ALVO E INICIE A CALIBRAÇÃO";
+    guideInstruction.textContent = "Enquadre o alvo e inicie a calibração";
     guideInstruction.style.color = "#F8F8F8";
   }
   updateStatusBadge(false, "AGUARDANDO");
@@ -3615,9 +5290,11 @@ btnStartArucoCalibration?.addEventListener("click", async () => {
   if (state.isTargetLocked) {
     state.arucoCalibrationArmed = true;
     unlockTarget();
+    scheduleManualCalibrateHint();
     if (cameraArucoState) cameraArucoState.textContent = "BUSCANDO 4 ARUCOS";
   } else if (state.arucoCalibrationArmed) {
     invalidatePendingArucoRequests();
+    clearManualCalibrateHint();
     state.arucoCalibrationArmed = false;
     state.autoLockStartTime = 0;
     state.autoLockLastValidAt = 0;
@@ -3629,7 +5306,7 @@ btnStartArucoCalibration?.addEventListener("click", async () => {
     if (lockProgressBar) lockProgressBar.style.width = "0%";
     if (cameraArucoState) cameraArucoState.textContent = "ENQUADRAMENTO (CALIBRAÇÃO PAUSADA)";
     if (guideInstruction) {
-      guideInstruction.textContent = "ENQUADRE O ALVO E INICIE A CALIBRAÇÃO";
+      guideInstruction.textContent = "Enquadre o alvo e inicie a calibração";
       guideInstruction.style.color = "#F8F8F8";
     }
   } else {
@@ -3642,9 +5319,10 @@ btnStartArucoCalibration?.addEventListener("click", async () => {
     if (state.arucoPerf) {
       state.arucoPerf.lockStartAt = typeof perfNowMs === "function" ? perfNowMs() : performance.now();
     }
+    scheduleManualCalibrateHint();
     if (cameraArucoState) cameraArucoState.textContent = "BUSCANDO 4 ARUCOS";
     if (guideInstruction) {
-      guideInstruction.textContent = "APONTE PARA OS 4 MARCADORES";
+      guideInstruction.textContent = "Aponte para os 4 marcadores";
       guideInstruction.style.color = "#F8F8F8";
     }
   }
@@ -3660,6 +5338,7 @@ btnRecalibrate?.addEventListener("click", () => {
 
 btnManualCalibrate?.addEventListener("click", () => {
   unlockTarget();
+  clearManualCalibrateHint();
   state.manualCalibrationMode = true;
   state.manualPoints = [];
   applyViewMode("camera");
@@ -3708,6 +5387,9 @@ function redrawTargetView() {
 function clearAllShots() {
   state.shots = [];
   syncSimpleShotUI(null);
+  if (!window.TargetAnalytics && typeof document !== "undefined") {
+    document.body?.classList?.toggle?.("has-shots", false);
+  }
   diagnosticsPanel.textContent = "Série zerada. Alvo pronto.";
   renderShotsTable();
   redrawTargetView();
@@ -3730,7 +5412,18 @@ function initMasterStartDraggable() {
   const getBottomMargin = () => {
     const nav = document.querySelector(".bottom-nav");
     const navVisible = nav && window.getComputedStyle(nav).display !== "none";
-    return (navVisible ? nav.offsetHeight : 0) + 12;
+    if (navVisible) {
+      const rect = typeof nav.getBoundingClientRect === "function" ? nav.getBoundingClientRect() : null;
+      const navHeight = rect && rect.height > 0
+        ? Math.max(rect.height, window.innerHeight - rect.top)
+        : (nav.offsetHeight || 62);
+      return navHeight + 12;
+    }
+    const rootStyle = typeof document.documentElement !== "undefined" && document.documentElement && window.getComputedStyle
+      ? window.getComputedStyle(document.documentElement)
+      : null;
+    const safeBottom = rootStyle ? (parseFloat(rootStyle.getPropertyValue("--safe-bottom")) || 0) : 0;
+    return safeBottom + 12;
   };
 
   const clampPosition = (left, top) => {
@@ -3866,6 +5559,9 @@ document.querySelectorAll(".nav-item[data-target], .nav-desktop-btn[data-target]
   });
 });
 
+document.getElementById("btn-empty-go-camera")?.addEventListener("click", () => switchTab("tab-camera"));
+document.getElementById("btn-empty-go-target")?.addEventListener("click", () => switchTab("tab-alvo"));
+
 cameraSelect?.addEventListener("change", (e) => {
   if (state.isStreaming) {
     startCamera(e.target.value);
@@ -3986,6 +5682,7 @@ function initPdfExportModal() {
     }
     if (pdfExportStatus) pdfExportStatus.textContent = "";
     pdfExportModal.hidden = false;
+    window.ExamPdfReport?.ensureJsPdfLoaded?.().catch(() => {});
   };
 
   const closeModal = () => {
@@ -4054,6 +5751,11 @@ initUserIdentity();
 window.TargetAnalytics?.initUI({
   getSessionId: () => state.sessionId,
   getUserIdentity: () => getUserIdentity(),
+  isTargetLocked: () => Boolean(state.isTargetLocked),
+  onStartBlockedNoTarget: (msg) => {
+    showTargetGuardNotice(msg || "Trave o alvo antes de iniciar");
+    switchTab("tab-camera");
+  },
   isDeviceStabilized: () => isDeviceStabilized(),
   onStabilityWaitChanged: (isWaiting, roundState) => {
     if (!diagnosticsPanel || roundState !== "preparing") return;
@@ -4148,6 +5850,9 @@ function initSerialPlotterModal() {
   if (plotter && typeof plotter.setLastEventListener === "function") {
     plotter.setLastEventListener((lastEv) => updateLastEventCard(lastEv));
   }
+  if (plotter && typeof plotter.setDiagnosticsProvider === "function") {
+    plotter.setDiagnosticsProvider(() => getFrameBudgetStats());
+  }
 
   const syncPlotterStatusSubtitle = () => {
     if (!plotterStatusSubtitle) return;
@@ -4214,6 +5919,9 @@ function initSerialPlotterModal() {
 
   btnPlotterClear?.addEventListener("click", () => {
     plotter?.clear();
+    if (typeof resetFrameBudgetStats === "function") {
+      resetFrameBudgetStats();
+    }
   });
 
   btnPlotterExportCsv?.addEventListener("click", () => {
@@ -4250,12 +5958,39 @@ function initSerialPlotterModal() {
 
 initPdfExportModal();
 initSerialPlotterModal();
+if (typeof applyPerfProfile === "function") {
+  applyPerfProfile((state.perfFlags || loadPerfFlags()).perfProfile || "auto", {
+    skipSave: true,
+    skipFpsChange: true,
+    preserveEvalTimer: true
+  });
+}
 syncArucoCalibrationButtonUI();
 syncImuConfigUI();
 syncLaserAdaptConfigUI();
+if (targetOptionsDetails && typeof window !== "undefined") {
+  let lastWideOptions = window.innerWidth >= 840;
+  targetOptionsDetails.open = lastWideOptions;
+  window.addEventListener("resize", () => {
+    const isWide = window.innerWidth >= 840;
+    if (isWide !== lastWideOptions) {
+      lastWideOptions = isWide;
+      targetOptionsDetails.open = isWide;
+    }
+  });
+}
+if (!state.isStreaming) {
+  updateStatusBadge(false, "AGUARDANDO");
+}
 switchTab(document.body.classList.contains("tab-alvo") ? "tab-alvo" : "tab-camera");
 
 if (typeof window !== "undefined") {
   window.getArucoPerfStats = () => ({ ...(state.arucoPerf || {}) });
   window.isDeviceStabilized = isDeviceStabilized;
+  window.getPerfFlags = () => ({ ...(state.perfFlags || loadPerfFlags()) });
+  window.setPerfFlag = setPerfFlag;
+  window.resetPerfFlags = resetPerfFlags;
+  window.getFrameBudgetStats = getFrameBudgetStats;
+  window.resetFrameBudgetStats = resetFrameBudgetStats;
+  window.recordPerfMetric = recordFrameBudgetMetric;
 }

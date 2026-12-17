@@ -572,7 +572,35 @@
     return true;
   }
 
+  let jsPdfLoadPromise = null;
+
+  function ensureJsPdfLoaded(options = {}) {
+    const existingCtor = options.jsPDF || resolveJsPdfCtor();
+    if (existingCtor) {
+      return Promise.resolve(existingCtor);
+    }
+    if (typeof document === 'undefined' || !document.head) {
+      return Promise.resolve(null);
+    }
+    if (jsPdfLoadPromise) return jsPdfLoadPromise;
+    jsPdfLoadPromise = new Promise((resolve, reject) => {
+      const modalEl = document.getElementById('pdf-export-modal');
+      const src = (modalEl && modalEl.getAttribute('data-jspdf-src')) || 'lib/jspdf.umd.min.js';
+      const script = document.createElement('script');
+      script.src = src;
+      script.async = true;
+      script.onload = () => resolve(resolveJsPdfCtor());
+      script.onerror = () => {
+        jsPdfLoadPromise = null;
+        reject(new Error('Falha ao carregar biblioteca jsPDF offline.'));
+      };
+      document.head.appendChild(script);
+    });
+    return jsPdfLoadPromise;
+  }
+
   async function exportReportPdf(meta = {}, targetAnalytics = null, action = 'share', options = {}) {
+    await ensureJsPdfLoaded(options);
     const reportData = collectReportSnapshot(meta, targetAnalytics, options);
     const doc = buildPdfDocument(reportData, options);
     const blob = doc.output('blob');
@@ -610,6 +638,7 @@
   }
 
   return {
+    ensureJsPdfLoaded,
     collectReportSnapshot,
     buildPdfDocument,
     exportReportPdf,

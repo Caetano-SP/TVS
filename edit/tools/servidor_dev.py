@@ -47,7 +47,7 @@ from datetime import datetime, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, NamedTuple, Optional, Tuple, Union
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 EDIT_SRC = (BASE_DIR / "edit" / "src").resolve()
@@ -88,6 +88,213 @@ HEALTH_CACHE_TTL_SECONDS = 0.05
 USER_PRESENCE_TTL_SECONDS = 60.0
 MAX_ACTIVE_USERS_TRACKED = 512
 NOFILE_TARGET_LIMIT = 65536
+SECURITY_PROBE_WINDOW_SECONDS = 60.0
+SECURITY_PROBE_MAX_HITS = 10
+SECURITY_BLOCK_DURATION_SECONDS = 300.0
+SECURITY_GUARD_MAX_IPS = 4096
+
+RESTRICTED_ROOT_PREFIXES = frozenset(
+    {
+        "admin",
+        "administrator",
+        "wp-admin",
+        "wp-login.php",
+        "phpmyadmin",
+        "pma",
+        "adminer",
+        "manager",
+        "console",
+        "debug",
+        "server-status",
+        "actuator",
+        "metrics",
+        "cgi-bin",
+        "backup",
+        "edit",
+        "regras",
+        "test",
+        "tools",
+        "android_app",
+        "requirements.txt",
+        "env",
+    }
+)
+
+RESTRICTED_ANY_SEGMENTS = frozenset(
+    {
+        "admin",
+        "administrator",
+        "wp-admin",
+        "wp-login.php",
+        "phpmyadmin",
+        "adminer",
+    }
+)
+
+_FORBIDDEN_HTML_BODY = (
+    b"<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\">"
+    b"<meta name=\"robots\" content=\"noindex,nofollow\"><title>403 Acesso Negado</title></head>"
+    b"<body><h1>403 Acesso Negado</h1><p>Esta rota nao esta disponivel.</p></body></html>"
+)
+_FORBIDDEN_JSON_BODY = b'{"error":"Forbidden","detail":"Acesso negado"}'
+_RATE_LIMIT_JSON_BODY = b'{"error":"Too Many Requests","detail":"Acesso temporariamente bloqueado por tentativas indevidas"}'
+_RATE_LIMIT_HTML_BODY = (
+    b"<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\">"
+    b"<meta name=\"robots\" content=\"noindex,nofollow\"><title>429 Bloqueio Temporario</title></head>"
+    b"<body><h1>429 Acesso Temporariamente Bloqueado</h1>"
+    b"<p>Muitas tentativas de acesso a rotas restritas.</p></body></html>"
+)
+
+
+_SECURITY_HEADERS_RAW = (
+    b"X-Content-Type-Options: nosniff\r\n"
+    b"X-Frame-Options: SAMEORIGIN\r\n"
+    b"Referrer-Policy: no-referrer\r\n"
+    b"Permissions-Policy: camera=(self), microphone=(), geolocation=()\r\n"
+)
+
+
+def is_restricted_request_path(raw_path: str) -> bool:
+    """Detecta tentativas de acesso a /admin, rotas administrativas, dotfiles e diretórios internos."""
+    if not raw_path:
+        return False
+    q_idx = raw_path.find("?")
+    path_only = raw_path[:q_idx] if q_idx != -1 else raw_path
+    if "\\" in path_only or "\x00" in path_only or ".." in path_only:
+        return True
+
+    if "%" in path_only:
+        decoded = path_only
+        for _ in range(2):
+            nxt = unquote(decoded)
+            if nxt == decoded:
+                break
+            decoded = nxt
+        if "\\" in decoded or "\x00" in decoded or ".." in decoded:
+            return True
+    else:
+        decoded = path_only
+
+    segments = [seg.lower() for seg in decoded.split("/") if seg]
+    if not segments:
+        return False
+
+    if segments[0] in RESTRICTED_ROOT_PREFIXES:
+        return True
+
+    for seg in segments:
+        if seg.startswith(".") or seg in RESTRICTED_ANY_SEGMENTS:
+            return True
+
+    return False
+
+
+class SecurityProbeGuard:
+    """
+    Proteção O(1) contra varredura e acessos repetidos a rotas proibidas (/admin, /.env, etc.).
+    - Fast-path sem lock no caminho normal quando nenhum IP está bloqueado (_banned_count == 0).
+    - Memória limitada (OrderedDict até max_ips) para impedir exaustão de RAM.
+    """
+
+    def __init__(
+        self,
+        window_seconds: float = SECURITY_PROBE_WINDOW_SECONDS,
+        max_hits: int = SECURITY_PROBE_MAX_HITS,
+        block_duration_seconds: float = SECURITY_BLOCK_DURATION_SECONDS,
+        max_ips: int = SECURITY_GUARD_MAX_IPS,
+    ) -> None:
+        self.window_seconds = max(1.0, float(window_seconds))
+        self.max_hits = max(1, int(max_hits))
+        self.block_duration_seconds = max(1.0, float(block_duration_seconds))
+        self.max_ips = max(16, int(max_ips))
+
+        self._lock = threading.Lock()
+        self._hits: "OrderedDict[str, list[float]]" = OrderedDict()
+        self._banned: "OrderedDict[str, float]" = OrderedDict()
+        self._banned_count = 0
+        self._total_blocked_probes = 0
+        self._total_bans = 0
+
+    def is_blocked(self, client_ip: str, *, now: Optional[float] = None) -> Optional[int]:
+        """Retorna segundos restantes (Retry-After) se o IP estiver bloqueado, ou None em O(1)."""
+        if self._banned_count == 0:
+            return None
+        ts = time.monotonic() if now is None else float(now)
+        with self._lock:
+            ban_until = self._banned.get(client_ip)
+            if ban_until is None:
+                return None
+            if ts >= ban_until:
+                self._banned.pop(client_ip, None)
+                self._banned_count = len(self._banned)
+                return None
+            self._banned.move_to_end(client_ip)
+            return max(1, int(ban_until - ts + 0.999))
+
+    def record_blocked_probe(
+        self,
+        client_ip: str,
+        raw_path: str = "",
+        *,
+        now: Optional[float] = None,
+    ) -> Tuple[bool, int]:
+        """Registra tentativa em rota restrita; retorna (is_banned, retry_after_s)."""
+        ts = time.monotonic() if now is None else float(now)
+        cutoff = ts - self.window_seconds
+        with self._lock:
+            self._total_blocked_probes += 1
+            ban_until = self._banned.get(client_ip)
+            if ban_until is not None:
+                if ts < ban_until:
+                    self._banned.move_to_end(client_ip)
+                    return True, max(1, int(ban_until - ts + 0.999))
+                self._banned.pop(client_ip, None)
+                self._banned_count = len(self._banned)
+
+            hist = self._hits.get(client_ip)
+            if hist is None:
+                hist = []
+                self._hits[client_ip] = hist
+            else:
+                self._hits.move_to_end(client_ip)
+                hist[:] = [t for t in hist if t >= cutoff]
+
+            hist.append(ts)
+            while len(self._hits) > self.max_ips:
+                self._hits.popitem(last=False)
+
+            if len(hist) >= self.max_hits:
+                self._hits.pop(client_ip, None)
+                until = ts + self.block_duration_seconds
+                self._banned[client_ip] = until
+                self._banned.move_to_end(client_ip)
+                while len(self._banned) > self.max_ips:
+                    self._banned.popitem(last=False)
+                self._banned_count = len(self._banned)
+                self._total_bans += 1
+                return True, max(1, int(self.block_duration_seconds))
+
+            return False, 0
+
+    def reset(self) -> None:
+        with self._lock:
+            self._hits.clear()
+            self._banned.clear()
+            self._banned_count = 0
+            self._total_blocked_probes = 0
+            self._total_bans = 0
+
+    def stats(self) -> dict[str, int]:
+        with self._lock:
+            return {
+                "banned_ips": len(self._banned),
+                "tracked_ips": len(self._hits),
+                "total_blocked_probes": self._total_blocked_probes,
+                "total_bans": self._total_bans,
+            }
+
+
+_DEFAULT_SECURITY_GUARD = SecurityProbeGuard()
 
 _DNS_NAME_RE = re.compile(
     r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"
@@ -2123,12 +2330,14 @@ class ThreadedHTTPSServer(ThreadingHTTPServer):
         session_store: Optional[SessionStore] = None,
         cache_backend: Optional[CacheBackend] = None,
         num_shards: Optional[int] = None,
+        security_guard: Optional[SecurityProbeGuard] = None,
     ) -> None:
         _raise_nofile_limit()
         clear_route_fast_cache()
         eff_max = _resolve_max_workers(max_workers)
         eff_min = min(eff_max, DEFAULT_MIN_WORKERS if min_workers is None else max(1, int(min_workers)))
         self.reuse_port = bool(reuse_port) and hasattr(socket, "SO_REUSEPORT")
+        self.security_guard = security_guard if security_guard is not None else SecurityProbeGuard()
         self._started_at = time.monotonic()
         self._executor = DynamicWorkerPool(
             min_workers=eff_min,
@@ -2556,10 +2765,16 @@ _DATE_HEADER_CACHE: Tuple[int, str] = (-1, "")
 
 class DevRequestHandler(SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    server_version = "TARGETS_VIRTU"
+    sys_version = ""
     wbufsize = 65536
     disable_nagle_algorithm = True
     force_gzip_dir = False
     quiet_logs = False
+
+    def version_string(self) -> str:
+        """Oculta versão do Python/stdlib no cabeçalho Server."""
+        return "TARGETS_VIRTU"
 
     def setup(self) -> None:
         self._handshake_failed = False
@@ -2661,6 +2876,67 @@ class DevRequestHandler(SimpleHTTPRequestHandler):
         if isinstance(backend, CacheBackend):
             return backend
         return self._get_session_store().cache_backend
+
+    def _get_security_guard(self) -> SecurityProbeGuard:
+        guard = getattr(self.server, "security_guard", None)
+        if isinstance(guard, SecurityProbeGuard):
+            return guard
+        return _DEFAULT_SECURITY_GUARD
+
+    def _send_security_rejection(
+        self,
+        status_code: int,
+        *,
+        head_only: bool = False,
+        retry_after: Optional[int] = None,
+    ) -> None:
+        accept = (self.headers.get("Accept") or "").lower()
+        wants_html = "text/html" in accept
+        if status_code == 429:
+            body = _RATE_LIMIT_HTML_BODY if wants_html else _RATE_LIMIT_JSON_BODY
+        else:
+            body = _FORBIDDEN_HTML_BODY if wants_html else _FORBIDDEN_JSON_BODY
+        content_type = "text/html; charset=utf-8" if wants_html else "application/json; charset=utf-8"
+
+        self._cache_control_override = "no-cache, no-store, must-revalidate"
+        self.send_response(status_code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Robots-Tag", "noindex, nofollow")
+        if retry_after is not None and retry_after > 0:
+            self.send_header("Retry-After", str(retry_after))
+        self.end_headers()
+        if not head_only:
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError, TimeoutError, ssl.SSLError):
+                self.close_connection = True
+
+    def _enforce_access_control(self, *, head_only: bool = False) -> bool:
+        """
+        Aplica bloqueio de /admin e rotas sensíveis + proteção contra varredura por IP.
+        Retorna True se a requisição foi bloqueada e já respondida.
+        """
+        guard = self._get_security_guard()
+        client_ip = self.address_string()
+        retry_after = guard.is_blocked(client_ip)
+        if retry_after is not None:
+            self._send_security_rejection(429, head_only=head_only, retry_after=retry_after)
+            return True
+
+        if is_restricted_request_path(self.path):
+            banned, ban_retry = guard.record_blocked_probe(client_ip, self.path)
+            if banned:
+                if not self.quiet_logs:
+                    sys.stderr.write(
+                        f"[SECURITY] IP {client_ip} bloqueado temporariamente ({ban_retry}s) por varredura em rota restrita\n"
+                    )
+                self._send_security_rejection(429, head_only=head_only, retry_after=ban_retry)
+            else:
+                self._send_security_rejection(403, head_only=head_only)
+            return True
+
+        return False
 
     def _safe_join(self, root_dir: Path, rel_path: str) -> Optional[Path]:
         clean_rel = rel_path.lstrip("/").replace("\\", "/")
@@ -3122,6 +3398,8 @@ class DevRequestHandler(SimpleHTTPRequestHandler):
             self.wfile.write(body_view)
 
     def _serve_request(self, head_only: bool = False) -> None:
+        if self._enforce_access_control(head_only=head_only):
+            return
         q_idx = self.path.find("?")
         path_clean = self.path[:q_idx] if q_idx != -1 else self.path
         if path_clean.startswith("/api/"):
@@ -3222,6 +3500,8 @@ class DevRequestHandler(SimpleHTTPRequestHandler):
         self._serve_request(head_only=True)
 
     def do_POST(self) -> None:
+        if self._enforce_access_control(head_only=False):
+            return
         path_clean = self.path.split("?", 1)[0].rstrip("/")
         if path_clean == "/api/sessions":
             try:
@@ -3237,10 +3517,28 @@ class DevRequestHandler(SimpleHTTPRequestHandler):
             return
         self.send_error(404, "Not Found")
 
+    def _reject_unsupported_method(self) -> None:
+        if self._enforce_access_control(head_only=False):
+            return
+        self._send_json(405, {"error": "Method Not Allowed"}, cache_control="no-cache, no-store")
+
+    def do_PUT(self) -> None:
+        self._reject_unsupported_method()
+
+    def do_DELETE(self) -> None:
+        self._reject_unsupported_method()
+
+    def do_PATCH(self) -> None:
+        self._reject_unsupported_method()
+
+    def do_OPTIONS(self) -> None:
+        self._reject_unsupported_method()
+
     def end_headers(self) -> None:
         cache_ctl = getattr(self, "_cache_control_override", None) or "no-cache, must-revalidate"
         self._cache_control_override = None
         self.send_header("Cache-Control", cache_ctl)
+        self._headers_buffer.append(_SECURITY_HEADERS_RAW)
 
         has_conn_hdr = any(h.lower().startswith(b"connection:") for h in self._headers_buffer)
         if has_conn_hdr:

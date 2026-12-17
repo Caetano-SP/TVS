@@ -918,8 +918,8 @@ class TestPerformanceAndRounds(unittest.TestCase):
     def test_workers_devolvem_buffer_reciclado_via_transferable(self):
         for path in WORKER_FILES:
             src = read(path)
-            self.assertIn("recycledBuffer = buffer", src, path.name)
-            self.assertRegex(src, r"postMessage\(msg,\s*\[buffer\]\)", path.name)
+            self.assertNotIn("recycledBuffer = buffer", src, path.name)
+            self.assertIn("self.postMessage(msg);", src, path.name)
 
     def test_stop_round_arquiva_snapshot(self):
         self.assertEqual(self.rounds["afterStop"]["history"], 1)
@@ -935,24 +935,19 @@ class TestPerformanceAndRounds(unittest.TestCase):
         self.assertEqual(self.warp["projectPointCalls"], 0)
 
     def test_entrega2_buffers_reciclados_reutilizados(self):
-        """[Entrega 2] recycledArucoBuffer / recycledLaserBuffer são lidos e reutilizados no ping-pong."""
-        reads = {}
-        for name in ("recycledArucoBuffer", "recycledLaserBuffer"):
-            reads[name] = len(re.findall(r"state\.%s\b(?!\s*=(?!=))" % name, self.app))
-        record("4_performance", "leituras_buffers_reciclados", reads)
-        self.assertTrue(all(v > 0 for v in reads.values()), reads)
+        """[Plano 22 - Fase 1] Zero-copy real: transferencia direta de imgData.data.buffer sem copyIntoRecycledBuffer."""
+        self.assertNotIn("copyIntoRecycledBuffer", self.app)
+        self.assertNotIn("recycledArucoBuffer", self.app)
+        self.assertNotIn("recycledLaserBuffer", self.app)
 
     def test_entrega2_ping_pong_buffers_reutilizados_em_execucao(self):
-        """[Entrega 2] processTargetDetection() e detectLaserImpulse() transferem o buffer reciclado quando o tamanho bate."""
+        """[Plano 22 - Fase 1] processTargetDetection() e detectLaserImpulse() transferem imgData.data.buffer diretamente (zero-copy)."""
         script = r"""
         const fs = require("fs");
         const vm = require("vm");
         const input = JSON.parse(fs.readFileSync(0, "utf8"));
         const postedAruco = [];
         const postedLaser = [];
-        const arucoBuf = new ArrayBuffer(640 * 480 * 4);
-        const laserBuf = new ArrayBuffer(200 * 200 * 4);
-        const mismatchBuf = new ArrayBuffer(16);
 
         const ctx = {
           Array, ArrayBuffer, Uint8ClampedArray, Map, Math, Number,
@@ -975,8 +970,6 @@ class TestPerformanceAndRounds(unittest.TestCase):
           state: {
             isTargetLocked: false, manualCalibrationMode: false,
             arucoWorkerBusy: false, laserWorkerBusy: false,
-            recycledArucoBuffer: arucoBuf,
-            recycledLaserBuffer: laserBuf,
             markerCache: new Map(), markerCacheTtlMs: 200,
             laserWarmupUntil: 0,
             targetCorners: { tl: {x: 100, y: 100}, tr: {x: 252, y: 100}, br: {x: 252, y: 252}, bl: {x: 100, y: 252} },
@@ -993,43 +986,29 @@ class TestPerformanceAndRounds(unittest.TestCase):
         vm.createContext(ctx);
         vm.runInContext(
           input.fns.isLaserArmedByRound + "\n" +
-          input.fns.copyIntoRecycledBuffer + "\n" +
           input.fns.processTargetDetection + "\n" +
           input.fns.detectLaserImpulse,
           ctx
         );
         ctx.processTargetDetection(1000);
-        const arucoReused = postedAruco[0].msg.payload.buffer === arucoBuf &&
-          postedAruco[0].xfer[0] === arucoBuf &&
-          ctx.state.recycledArucoBuffer === null &&
-          new Uint8ClampedArray(arucoBuf)[0] === 123;
+        const arucoZeroCopy = postedAruco[0].msg.payload.buffer instanceof ArrayBuffer &&
+          postedAruco[0].xfer[0] === postedAruco[0].msg.payload.buffer &&
+          new Uint8ClampedArray(postedAruco[0].msg.payload.buffer)[0] === 123;
 
         ctx.detectLaserImpulse(2000);
-        const laserReused = postedLaser[0].msg.payload.buffer === laserBuf &&
-          postedLaser[0].xfer[0] === laserBuf &&
-          ctx.state.recycledLaserBuffer === null &&
-          new Uint8ClampedArray(laserBuf)[0] === 210;
+        const laserZeroCopy = postedLaser[0].msg.payload.buffer instanceof ArrayBuffer &&
+          postedLaser[0].xfer[0] === postedLaser[0].msg.payload.buffer &&
+          new Uint8ClampedArray(postedLaser[0].msg.payload.buffer)[0] === 210;
 
-        // Mismatch de tamanho deve cair para buffer novo sem erro
-        ctx.state.arucoWorkerBusy = false;
-        ctx.state.recycledArucoBuffer = mismatchBuf;
-        ctx.processTargetDetection(3000);
-        const mismatchFallback = postedAruco[1].msg.payload.buffer !== mismatchBuf &&
-          postedAruco[1].msg.payload.buffer.byteLength === 640 * 480 * 4 &&
-          ctx.state.recycledArucoBuffer === null;
-
-        console.log(JSON.stringify({ arucoReused, laserReused, mismatchFallback }));
+        console.log(JSON.stringify({ arucoZeroCopy, laserZeroCopy }));
         """
-        app_js = APP_JS.read_text(encoding="utf-8")
         res = run_node(script, {"fns": {
             "isLaserArmedByRound": extract_js_function(self.app, "isLaserArmedByRound"),
-            "copyIntoRecycledBuffer": extract_js_function(self.app, "copyIntoRecycledBuffer"),
             "processTargetDetection": extract_js_function(self.app, "processTargetDetection"),
             "detectLaserImpulse": extract_js_function(self.app, "detectLaserImpulse"),
         }})
-        self.assertTrue(res["arucoReused"], res)
-        self.assertTrue(res["laserReused"], res)
-        self.assertTrue(res["mismatchFallback"], res)
+        self.assertTrue(res["arucoZeroCopy"], res)
+        self.assertTrue(res["laserZeroCopy"], res)
 
     def test_compute_round_summary_calcula_es_e_mr_diretamente(self):
         """[Plano 17] TargetAnalytics.computeRoundSummary() calcula ES e MR em O(S) para Radar sem DOM ES/MR."""
@@ -2104,8 +2083,10 @@ class TestFrontendBackendContract(unittest.TestCase):
               shotsRecorded: shotsRecorded.length,
             };
 
-            // Verifica hook onRoundStart no TargetAnalytics.startOrStopRound()
+            // Verifica guarda sem trava e hook onRoundStart no TargetAnalytics.startOrStopRound()
             let roundStartCalls = 0;
+            let blockedNoTargetMsg = null;
+            let targetLocked = false;
             const scheduledTimers = [];
             const taSandbox = {
               console, Math, Number, String, Array, Object, JSON, Date,
@@ -2115,7 +2096,7 @@ class TestFrontendBackendContract(unittest.TestCase):
               requestAnimationFrame: () => 1,
               cancelAnimationFrame: () => {},
               document: {
-                body: { classList: { contains: () => false } },
+                body: { classList: { contains: (c) => c === "is-target-locked" && targetLocked } },
                 getElementById: () => null,
               },
               module: { exports: {} },
@@ -2125,7 +2106,16 @@ class TestFrontendBackendContract(unittest.TestCase):
             vm.createContext(taSandbox);
             vm.runInContext(fs.readFileSync(input.ballistics, "utf8"), taSandbox);
             const TA = taSandbox.module.exports;
-            TA.initUI({ onRoundStart: () => { roundStartCalls += 1; } });
+            TA.initUI({
+              isTargetLocked: () => targetLocked,
+              onStartBlockedNoTarget: (msg) => { blockedNoTargetMsg = msg; },
+              onRoundStart: () => { roundStartCalls += 1; },
+            });
+            TA.startOrStopRound();
+            if (TA.getState().roundState !== "idle" || blockedNoTargetMsg !== "Trave o alvo antes de iniciar") {
+              throw new Error("startOrStopRound sem trava deveria bloquear e avisar");
+            }
+            targetLocked = true;
             TA.startOrStopRound();
             const beforeStartTimer = {
               roundState: TA.getState().roundState,
@@ -2813,7 +2803,6 @@ class TestFrontendBackendContract(unittest.TestCase):
             });
             assert.strictEqual(ctx.state.arucoPerf.staleDiscarded, 1);
             assert.strictEqual(ctx.state.markerCache.size, 0);
-            assert.strictEqual(ctx.state.recycledArucoBuffer, staleBuf);
 
             // Resultado valido (requestId=2) com rawCount=1 e corners completos via markerCache deve avancar auto-lock
             const fakeCorners = {
@@ -3070,7 +3059,7 @@ class TestFrontendBackendContract(unittest.TestCase):
         app_js = APP_JS.read_text(encoding="utf-8")
         plotter_path = SRC_DIR / "laser_plotter.js"
         self.assertTrue(plotter_path.exists())
-        self.assertIn('<script src="laser_plotter.js"></script>', html)
+        self.assertRegex(html, r'<script[^>]+src="laser_plotter\.js"></script>')
 
         for req_id in (
             "btn-open-serial-plotter",
@@ -3447,6 +3436,7 @@ class TestFrontendBackendContract(unittest.TestCase):
             const TA = taSandbox.module.exports;
 
             TA.initUI({
+              isTargetLocked: () => true,
               isDeviceStabilized: () => deviceStable,
               onRoundStart: () => { roundStarts += 1; },
               onStabilityWaitChanged: (isWaiting, rs) => waitEvents.push({ isWaiting, rs }),
@@ -3504,6 +3494,342 @@ class TestFrontendBackendContract(unittest.TestCase):
             },
         )
         self.assertTrue(res["ok"])
+
+    def test_plano23_fase1_responsividade_dvh_e_faixas(self):
+        """[Plano 23 - Fase 1] Valida faixas novas (360px, tablet 840-1079px, paisagem curta), dvh+vh juntos, safe-area e pointer:coarse."""
+        css = strip_css_comments(read(STYLE_CSS))
+        html = read(INDEX_HTML)
+
+        # Preservação das 5 faixas originais + 3 novas + modais + pointer coarse
+        for media_rx in (
+            r"@media\s*\(\s*max-width\s*:\s*480px\s*\)",
+            r"@media\s*\(\s*max-width\s*:\s*360px\s*\)",
+            r"@media\s*\(\s*min-width\s*:\s*720px\s*\)",
+            r"@media\s*\(\s*min-width\s*:\s*840px\s*\)\s*and\s*\(\s*max-width\s*:\s*1079px\s*\)",
+            r"@media\s*\(\s*orientation\s*:\s*landscape\s*\)\s*and\s*\(\s*max-height\s*:\s*540px\s*\)",
+            r"@media\s*\(\s*min-width\s*:\s*1080px\s*\)",
+            r"@media\s*\(\s*min-width\s*:\s*1440px\s*\)",
+            r"@media\s*\(\s*min-width\s*:\s*1920px\s*\)",
+            r"@media\s*\(\s*max-width\s*:\s*560px\s*\)",
+            r"@media\s*\(\s*pointer\s*:\s*coarse\s*\)",
+        ):
+            self.assertRegex(css, media_rx)
+
+        # dvh somado ao vh existente (nunca substituído)
+        for pair in (
+            ("min-height: 100vh", "min-height: 100dvh"),
+            ("calc(100vh - var(--desktop-camera-offset))", "calc(100dvh - var(--desktop-camera-offset))"),
+            ("calc(100vh - var(--desktop-visor-offset))", "calc(100dvh - var(--desktop-visor-offset))"),
+            ("clamp(160px, 32vh, 260px)", "clamp(160px, 32dvh, 260px)"),
+        ):
+            self.assertIn(pair[0], css)
+            self.assertIn(pair[1], css)
+
+        self.assertIn("env(safe-area-inset-top)", css)
+        self.assertIn("env(safe-area-inset-bottom)", css)
+        self.assertIn("viewport-fit=cover", html)
+
+        # Nenhum display: none aplicado a #panel-camera
+        for m in re.finditer(r"([^{}]+)\{([^{}]*)\}", css):
+            sel = m.group(1)
+            body = m.group(2)
+            if "#panel-camera" in sel:
+                self.assertNotRegex(body, r"display\s*:\s*none", f"#panel-camera não pode receber display:none: {sel}")
+
+        # Toque confortável >= 44px em pointer: coarse
+        coarse_block = extract_css_block(css, r"@media\s*\(\s*pointer\s*:\s*coarse\s*\)")
+        for sel in (".theme-quick-btn", ".btn-compact", ".zoom-preset-btn", ".inline-check-label"):
+            self.assertIn(sel, coarse_block)
+        self.assertIn("44px", coarse_block)
+
+    def test_plano23_fase2_estados_body_status_e_telas_vazias(self):
+        """[Plano 23 - Fase 2] Valida classes de estado no body, tradução de status, telas vazias, indicadores e START."""
+        html = read(INDEX_HTML)
+        css = strip_css_comments(read(STYLE_CSS))
+        app_js = read(APP_JS)
+        ballistics = read(BALLISTICS_JS)
+
+        # Estados no body ligados/desligados nos pontos certos
+        start_cam = extract_js_function(app_js, "startCamera")
+        stop_cam = extract_js_function(app_js, "stopCamera")
+        shut_cam = extract_js_function(app_js, "shutdownCamera")
+        lock_fn = extract_js_function(app_js, "lockTargetWithCorners")
+        unlock_fn = extract_js_function(app_js, "unlockTarget")
+        btn_start_fn = extract_js_function(ballistics, "atualizarBotaoStart")
+        reset_rounds_fn = extract_js_function(ballistics, "resetAllRounds")
+
+        self.assertIn("is-camera-on", start_cam)
+        self.assertIn("is-camera-on", stop_cam)
+        self.assertIn("is-camera-on", shut_cam)
+        self.assertIn("is-target-locked", lock_fn)
+        self.assertIn("is-target-locked", unlock_fn)
+        self.assertIn("is-target-locked", shut_cam)
+        self.assertIn("is-round-active", btn_start_fn)
+        self.assertIn("syncSessionShotsBodyState", reset_rounds_fn)
+
+        # Elementos de tela vazia e indicadores
+        for req_id in ("target-empty-state", "btn-empty-go-camera", "stats-empty-state", "btn-empty-go-target"):
+            self.assertIn(f'id="{req_id}"', html)
+        self.assertIn("tab-lock-dot", html)
+        self.assertIn("data-stats-count", html)
+
+        # CSS de título no topo, telas vazias e visibilidade START
+        for token in (
+            "body.tab-camera .site-header::before",
+            "body.tab-alvo .site-header::before",
+            "body.tab-estatisticas .site-header::before",
+            "body.tab-ajustes .site-header::before",
+            "body:not(.is-camera-on):not(.is-round-active) .master-start-btn",
+            "body.tab-ajustes:not(.is-round-active) .master-start-btn",
+            "body.is-target-locked .target-empty-state",
+            "body:not(.has-shots) #panel-stats .stats-desktop-grid",
+        ):
+            self.assertIn(token, css)
+
+        # Tradução em updateStatusBadge()
+        res = run_node(
+            r"""
+            const assert = require("assert");
+            const fs = require("fs");
+            const vm = require("vm");
+            const input = JSON.parse(fs.readFileSync(0, "utf8"));
+            const classes = new Set();
+            const badgeStatus = { textContent: "" };
+            const statusDot = { classList: { toggle() {} } };
+            const ctx = {
+              badgeStatus, statusDot,
+              document: { body: { classList: { contains: c => classes.has(c) } } },
+              window: {}
+            };
+            vm.createContext(ctx);
+            vm.runInContext(input.statusMap + "\n" + input.updateFn, ctx);
+            ctx.updateStatusBadge(false, "AGUARDANDO");
+            assert.strictEqual(badgeStatus.textContent, "DESLIGADA");
+            ctx.updateStatusBadge(true, "CAMERA ATIVA");
+            assert.strictEqual(badgeStatus.textContent, "ENQUADRAR");
+            ctx.updateStatusBadge(true, "ALVO TRAVADO");
+            assert.strictEqual(badgeStatus.textContent, "PRONTO");
+            classes.add("is-round-active");
+            ctx.updateStatusBadge(true, "ALVO TRAVADO");
+            assert.strictEqual(badgeStatus.textContent, "EM RODADA");
+            console.log(JSON.stringify({ ok: true }));
+            """,
+            {
+                "statusMap": re.search(r"const STATUS_BADGE_MAP\s*=\s*\{[\s\S]*?\};", app_js).group(0),
+                "updateFn": extract_js_function(app_js, "updateStatusBadge"),
+            },
+        )
+        self.assertTrue(res["ok"])
+
+    def test_plano23_fase3_camera_alvo_e_guarda_start(self):
+        """[Plano 23 - Fase 3] Valida UX de Câmera, Alvo (<details> Opções + provas visíveis) e guarda de START (Opção A)."""
+        html = read(INDEX_HTML)
+        css = strip_css_comments(read(STYLE_CSS))
+        app_js = read(APP_JS)
+        ballistics = read(BALLISTICS_JS)
+
+        self.assertIn("Conectar Câmera", html)
+        self.assertIn("permission-steps", html)
+        self.assertIn('id="target-options-details"', html)
+        self.assertIn('id="target-lock-notice"', html)
+        self.assertIn('id="target-guard-notice"', html)
+        self.assertIn("body:not(.is-target-locked) .master-start-btn.state-start", css)
+
+        # Elementos de prova devem ficar FORA de <details id="target-options-details">
+        details_end = html.index("</details>", html.index('id="target-options-details"'))
+        for exam_id in ("exam-stage-bar", "exam-controls-row", "four-colors-banner", "exam-complete-banner"):
+            self.assertGreater(html.index(f'id="{exam_id}"'), details_end, f"{exam_id} deve estar fora de <details> Opções")
+
+        # IDs de opções preservados
+        for opt_id in ("exam-mode-select", "target-profile-select", "chk-show-zones", "chk-colorblind-mode", "btn-rescan-area"):
+            self.assertIn(f'id="{opt_id}"', html)
+
+        # Fluxo Node: cantos individuais + frases normais + guarda de START sem trava
+        res = run_node(
+            r"""
+            const assert = require("assert");
+            const fs = require("fs");
+            const vm = require("vm");
+            const input = JSON.parse(fs.readFileSync(0, "utf8"));
+            const mkCorner = () => {
+              const s = new Set();
+              return { classList: { add: c => s.add(c), remove: c => s.delete(c), toggle: (c, f) => (f ? s.add(c) : s.delete(c)), has: c => s.has(c) } };
+            };
+            const guideCorners = { tl: mkCorner(), tr: mkCorner(), br: mkCorner(), bl: mkCorner() };
+            const guideInstruction = { textContent: "", style: {} };
+            const ctx = {
+              Array, Object, Math, performance: { now: () => 2000 }, perfNowMs: () => 2000,
+              guideCorners, guideInstruction,
+              cameraArucoState: { textContent: "" },
+              badgeTarget: { textContent: "", className: "" },
+              lockProgressContainer: { style: { display: "none" } },
+              lockProgressBar: { style: { width: "0%" } },
+              cameraCanvas: { width: 640, height: 480 },
+              identifyTargetCorners: () => null,
+              checkAutoLock() {},
+              state: { targetCorners: null, autoLockStartTime: 0, autoLockLastValidAt: 0, autoLockGraceMs: 240, lastTargetCenter: null }
+            };
+            vm.createContext(ctx);
+            vm.runInContext(input.fns.updateGuideCorners + "\n" + input.fns.processTargetCorners, ctx);
+            ctx.processTargetCorners([
+              { center: { x: 80, y: 80 }, dictionary: "DICT_5X5_250" },
+              { center: { x: 520, y: 400 }, dictionary: "DICT_5X5_250" }
+            ], null, 2);
+            assert.strictEqual(guideCorners.tl.classList.has("detected"), true);
+            assert.strictEqual(guideCorners.br.classList.has("detected"), true);
+            assert.strictEqual(guideCorners.tr.classList.has("detected"), false);
+            assert.strictEqual(guideInstruction.textContent, "2 de 4 cantos encontrados");
+
+            // Guarda de START sem trava bloqueia e redireciona para tab-camera
+            let tabRedirect = null;
+            const diagEl = { textContent: "" };
+            const taSandbox = {
+              console, Math, Number, String, Array, Object, JSON, Date, Set,
+              performance: { now: () => 1000 },
+              setTimeout: () => 1, clearTimeout: () => {},
+              setInterval: () => 1, clearInterval: () => {},
+              requestAnimationFrame: () => 1, cancelAnimationFrame: () => {},
+              document: {
+                body: { classList: { contains: () => false, toggle() {} } },
+                getElementById: (id) => id === "diagnostics-panel" ? diagEl : null,
+                querySelectorAll: () => []
+              },
+              module: { exports: {} }, exports: {}
+            };
+            taSandbox.globalThis = taSandbox;
+            taSandbox.window = { switchTab: (t) => { tabRedirect = t; } };
+            vm.createContext(taSandbox);
+            vm.runInContext(fs.readFileSync(input.ballistics, "utf8"), taSandbox);
+            const ok = taSandbox.module.exports.startOrStopRound();
+            assert.strictEqual(ok, false);
+            assert.strictEqual(diagEl.textContent, "Trave o alvo antes de iniciar");
+            assert.strictEqual(tabRedirect, "tab-camera");
+            console.log(JSON.stringify({ ok: true }));
+            """,
+            {
+                "ballistics": str(BALLISTICS_JS),
+                "fns": {
+                    "updateGuideCorners": extract_js_function(app_js, "updateGuideCorners"),
+                    "processTargetCorners": extract_js_function(app_js, "processTargetCorners"),
+                },
+            },
+        )
+        self.assertTrue(res["ok"])
+
+    def test_plano23_fase4_estatisticas_subtabs_e_ajustes_details(self):
+        """[Plano 23 - Fase 4] Valida seletor Mapa|Gráficos|Histórico, colunas ocultas <=480px e <details> em Ajustes."""
+        html = read(INDEX_HTML)
+        css = strip_css_comments(read(STYLE_CSS))
+
+        for req_id in (
+            "stats-subtabs",
+            "stats-desktop-grid",
+            "ajustes-advanced-camera",
+            "ajustes-advanced-laser",
+            "fps-select",
+            "resolution-select",
+            "btn-auto-calibrate-laser",
+            "slider-threshold",
+            "slider-purity",
+            "slider-exposure",
+            "adaptive-laser-block",
+            "imu-sensitivity-block",
+            "btn-open-serial-plotter",
+        ):
+            self.assertIn(f'id="{req_id}"', html)
+
+        self.assertIn("Aponte para o alvo sem disparar e toque aqui.", html)
+        self.assertIn(".rounds-history-table th:nth-child(2)", css)
+        self.assertIn(".shots-history-table th:nth-child(2)", css)
+
+        # Ajustes avançados dentro de .ajustes-col-left e .ajustes-col-right
+        idx_left = html.index('class="ajustes-col-left"')
+        idx_right = html.index('class="ajustes-col-right"')
+        idx_adv_cam = html.index('id="ajustes-advanced-camera"')
+        idx_adv_laser = html.index('id="ajustes-advanced-laser"')
+        self.assertLess(idx_left, idx_adv_cam)
+        self.assertLess(idx_adv_cam, idx_right)
+        self.assertLess(idx_right, idx_adv_laser)
+
+        # Seletor de Estatísticas dispara scheduleChartResize ao abrir Mapa ou Gráficos
+        res = run_node(
+            r"""
+            const assert = require("assert");
+            const fs = require("fs");
+            const vm = require("vm");
+            const input = JSON.parse(fs.readFileSync(0, "utf8"));
+            let resizeCalls = 0;
+            const rafQueue = [];
+            const attrs = { "data-stats-section": "mapa" };
+            const btns = ["mapa", "graficos", "historico"].map((sec, i) => ({
+              active: i === 0, aria: String(i === 0),
+              getAttribute: (k) => k === "data-stats-section" ? sec : null,
+              setAttribute: (k, v) => { if (k === "aria-selected") btns[i].aria = v; },
+              classList: { toggle: (c, f) => { if (c === "active") btns[i].active = !!f; } }
+            }));
+            let onClick = null;
+            const statsSubtabs = { addEventListener: (ev, fn) => { if (ev === "click") onClick = fn; }, querySelectorAll: () => btns };
+            const statsGrid = { setAttribute: (k, v) => { attrs[k] = v; }, getAttribute: (k) => attrs[k] };
+            const statsEl = { id: "panel-stats", classList: { contains: c => c === "active-tab" } };
+            const sandbox = {
+              console, Math, Number, String, Array, Object, JSON, Date, Set, Map,
+              performance: { now: () => 1000 },
+              setTimeout: () => 1, clearTimeout: () => {},
+              setInterval: () => 1, clearInterval: () => {},
+              requestAnimationFrame: (cb) => { rafQueue.push(cb); return rafQueue.length; },
+              cancelAnimationFrame: () => {},
+              echarts: { init: (el) => ({ isDisposed: () => false, setOption() {}, getDom: () => el, resize: () => { resizeCalls++; } }) },
+              document: {
+                body: { classList: { contains: () => false, toggle() {} } },
+                getElementById: (id) => ({
+                  "stats-subtabs": statsSubtabs,
+                  "stats-desktop-grid": statsGrid,
+                  "panel-stats": statsEl,
+                  "chart-target-map": { id: "chart-target-map", clientWidth: 320, clientHeight: 420 },
+                  "chart-hf-gauge": { id: "chart-hf-gauge", clientWidth: 320, clientHeight: 220 }
+                }[id] || null),
+                querySelector: sel => sel === ".tab-card.active-tab" ? statsEl : null,
+                querySelectorAll: () => []
+              },
+              module: { exports: {} }, exports: {}
+            };
+            sandbox.globalThis = sandbox;
+            vm.createContext(sandbox);
+            vm.runInContext(fs.readFileSync(input.ballistics, "utf8"), sandbox);
+            sandbox.module.exports.initUI({});
+            onClick({ target: { closest: () => btns[1] } });
+            while (rafQueue.length) rafQueue.shift()();
+            assert.strictEqual(attrs["data-stats-section"], "graficos");
+            assert.ok(resizeCalls > 0);
+            console.log(JSON.stringify({ ok: true, resizeCalls }));
+            """,
+            {"ballistics": str(BALLISTICS_JS)},
+        )
+        self.assertTrue(res["ok"])
+
+    def test_plano23_fase6_revisao_usuario(self):
+        """[Plano 23 - Fase 6] Valida header mobile curto sem corte, remoção de Telemetria Balística, Espelhar Câmera e Perfil de Desempenho."""
+        html = read(INDEX_HTML)
+        css = strip_css_comments(read(STYLE_CSS))
+        app_js = read(APP_JS)
+
+        # 1. Header mobile com texto curto inicial e sem corte rígido de largura
+        self.assertIn('<span id="badge-status">DESLIGADA</span>', html)
+        self.assertNotIn("max-width: 136px", css)
+        self.assertNotIn("max-width: 96px", css)
+        self.assertIn('"AGUARDANDO": "DESLIGADA"', app_js)
+        self.assertIn('"CAMERA ATIVA": "ENQUADRAR"', app_js)
+        self.assertIn('"ALVO TRAVADO": "PRONTO"', app_js)
+
+        # 2. Remoção do cabeçalho redundante "Telemetria Balística" na aba Estatísticas
+        self.assertNotIn("Telemetria Balística", html)
+
+        # 3. Remoção da opção "Espelhar Câmera" e do bloco "Perfil de Desempenho" da UI
+        self.assertNotIn('id="chk-flip"', html)
+        self.assertNotIn("Espelhar Câmera", html)
+        self.assertNotIn('id="select-perf-profile"', html)
+        self.assertNotIn('id="perf-profile-status"', html)
+        self.assertNotIn("Perfil de Desempenho", html)
 
 
 if __name__ == "__main__":

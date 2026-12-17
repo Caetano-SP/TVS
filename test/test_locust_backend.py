@@ -181,6 +181,7 @@ class TestLocustEscalatoryBackend(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_db = Path(tmp_dir) / "sessions_locust.db"
+            servidor_dev.SessionStore.initialize_shards(tmp_db, num_shards=num_shards)
             procs: list[multiprocessing.Process] = []
             for idx in range(num_procs):
                 proc = mp_ctx.Process(
@@ -226,11 +227,11 @@ class TestLocustEscalatoryBackend(unittest.TestCase):
                 env = os.environ.copy()
                 env["LOCUST_STAGE_USERS"] = "100,250,500,1000"
                 env["LOCUST_SPAWN_RATE"] = "100"
-                env["LOCUST_STAGE_DURATION"] = "6.0"
-                env["LOCUST_WAIT_MIN"] = "0.15"
-                env["LOCUST_WAIT_MAX"] = "0.35"
+                env["LOCUST_STAGE_DURATION"] = "8.0"
+                env["LOCUST_WAIT_MIN"] = "0.12"
+                env["LOCUST_WAIT_MAX"] = "0.28"
                 env["LOCUST_HTTP_CONCURRENCY"] = "2"
-                env["LOCUST_POOL_CONCURRENCY"] = "64"
+                env["LOCUST_POOL_CONCURRENCY"] = "128"
                 env["LOCUST_STEP_REPORT_PATH"] = str(report_json_path)
                 env["NO_PROXY"] = "127.0.0.1,localhost"
                 env["no_proxy"] = "127.0.0.1,localhost"

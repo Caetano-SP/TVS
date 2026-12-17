@@ -176,6 +176,7 @@ class TestLocust10000UsersStress(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_db = Path(tmp_dir) / "sessions_10000u.db"
+            servidor_dev.SessionStore.initialize_shards(tmp_db, num_shards=num_shards)
             procs: list[multiprocessing.Process] = []
             for idx in range(num_procs):
                 proc = mp_ctx.Process(

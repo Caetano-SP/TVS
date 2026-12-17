@@ -549,7 +549,7 @@ console.log(JSON.stringify({
             text=True,
         ).strip()
         res = json.loads(raw)
-        self.assertTrue(res["bgTransfer"])
+        self.assertFalse(res["bgTransfer"])
         self.assertTrue(res["s1a"])
         self.assertFalse(res["s1b"])
         self.assertFalse(res["gap1"])
@@ -778,7 +778,7 @@ const rRealDark = send(fRealDark, 3300, { telemetry: true });
 assert.strictEqual(rRealDark.hit, true);
 assert.strictEqual(rRealDark.triggerRule, "DARK");
 
-// 4) Luz contínua (> 220ms) bloqueada como CONT e absorvida
+// 4) Luz contínua (> 220ms e >= 4 frames consecutivos) bloqueada como CONT e absorvida
 sandbox.self.onmessage({ data: { type: "reset-bg" } });
 send(makeBase(180, 180, 180), 4000);
 const fCont1 = makeBase(180, 180, 180); paintRect(fCont1.u8, 60, 60, 2, 255, 40, 40);
@@ -786,7 +786,9 @@ assert.strictEqual(send(fCont1, 4100).hit, true);
 const fCont2 = makeBase(180, 180, 180); paintRect(fCont2.u8, 60, 60, 2, 255, 40, 40);
 assert.strictEqual(send(fCont2, 4170, { lastShot: 4100 }).hit, false);
 const fCont3 = makeBase(180, 180, 180); paintRect(fCont3.u8, 60, 60, 2, 255, 40, 40);
-const rCont = send(fCont3, 4350, { lastShot: 4100, telemetry: true });
+assert.strictEqual(send(fCont3, 4250, { lastShot: 4100 }).hit, false);
+const fCont4 = makeBase(180, 180, 180); paintRect(fCont4.u8, 60, 60, 2, 255, 40, 40);
+const rCont = send(fCont4, 4350, { lastShot: 4100, telemetry: true });
 assert.strictEqual(rCont.hit, false);
 assert.strictEqual(rCont.rejectReason, "CONT");
 

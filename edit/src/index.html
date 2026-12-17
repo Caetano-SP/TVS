@@ -19,6 +19,7 @@
             <circle cx="12" cy="13" r="4"></circle>
           </svg>
           <span>Câmera</span>
+          <span class="tab-lock-dot" aria-hidden="true"></span>
         </button>
         <button type="button" class="nav-desktop-btn" data-target="alvo">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
@@ -37,6 +38,7 @@
             <rect x="16" y="4" width="3" height="13"></rect>
           </svg>
           <span>Estatísticas</span>
+          <span class="tab-shot-badge" data-stats-count aria-hidden="true">0</span>
         </button>
         <button type="button" class="nav-desktop-btn" data-target="ajustes">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
@@ -51,7 +53,7 @@
         <span id="badge-fps" class="fps-badge">0 FPS</span>
         <div class="header-status">
           <span class="status-dot" id="status-dot"></span>
-          <span id="badge-status">AGUARDANDO</span>
+          <span id="badge-status">DESLIGADA</span>
           <!-- Elementos auxiliares mantidos para telemetria interna do app.js -->
           <span id="badge-target" class="sr-only">BUSCANDO</span>
           <span id="badge-shots" class="sr-only">0 TIROS</span>
@@ -80,6 +82,9 @@
       <div class="left-column">
         <!-- ABA 1: CÂMERA (Permission Gate sem Auto-Start) -->
         <section class="card tab-card active-tab" id="panel-camera" data-tab="camera">
+          <div id="target-guard-notice" class="target-guard-notice" role="status" aria-live="polite" hidden>
+            Trave o alvo antes de iniciar
+          </div>
           <div class="permission-gate" id="camera-permission-gate">
             <div class="permission-icon">
               <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
@@ -87,10 +92,12 @@
                 <circle cx="12" cy="13" r="4"></circle>
               </svg>
             </div>
-            <h3>Autorizar Acesso à Câmera</h3>
-            <p class="permission-desc">
-              Selecione a lente e ative o sensor para reconhecer os 4 marcadores ArUco e a área útil do alvo.
-            </p>
+            <h3>Conectar Câmera</h3>
+            <ol class="permission-steps">
+              <li>Escolha a lente</li>
+              <li>Aponte para o alvo</li>
+              <li>Aguarde travar</li>
+            </ol>
             <div id="camera-error-banner" class="camera-error-banner" role="alert" hidden>
               <strong class="camera-error-title" id="camera-error-title">Falha ao acessar a câmera</strong>
               <p class="camera-error-msg" id="camera-error-msg"></p>
@@ -102,7 +109,7 @@
               </select>
             </div>
             <button id="btn-authorize-camera" type="button" class="btn btn-primary-action" style="width: 100%;">
-              Ativar Câmera e Detectar Alvo
+              Ativar Câmera
             </button>
           </div>
 
@@ -130,14 +137,14 @@
                 <button id="btn-start-aruco-calibration" type="button" class="btn btn-primary-action">
                   Iniciar Calibração ArUco
                 </button>
-                <button id="btn-recalibrate" type="button" class="btn btn-secondary-action">
-                  Trocar Lente / Recalibrar
-                </button>
                 <button id="btn-manual-calibrate" type="button" class="btn btn-secondary-action">
-                  Calibrar Manual (4 Pontos)
+                  Manual 4 pontos
+                </button>
+                <button id="btn-recalibrate" type="button" class="btn btn-secondary-action">
+                  Trocar lente
                 </button>
                 <button id="btn-stop-camera" type="button" class="btn btn-danger-action">
-                  Desligar Câmera
+                  Desligar
                 </button>
               </div>
             </div>
@@ -151,7 +158,7 @@
                 <div class="guide-corner bottom-right" id="guide-corner-br"></div>
                 <div class="guide-corner bottom-left" id="guide-corner-bl"></div>
                 <div class="guide-cross"></div>
-                <div class="guide-label" id="guide-instruction">APONTE PARA OS 4 MARCADORES</div>
+                <div class="guide-label" id="guide-instruction">Aponte para os 4 marcadores</div>
                 <div class="lock-progress-bar-container" id="lock-progress-container" style="display: none;">
                   <div class="lock-progress-bar" id="lock-progress-bar"></div>
                 </div>
@@ -163,6 +170,9 @@
         <!-- ABA 2: ALVO & RODADAS -->
         <section class="card tab-card target-card-clean" id="panel-target" data-tab="alvo">
           <div class="target-controls-col">
+            <div id="target-lock-notice" class="target-lock-notice" role="status" aria-live="polite" hidden>
+              Alvo travado
+            </div>
             <div class="round-header-strip">
               <div class="round-header-top">
                 <span class="round-badge" id="round-badge-num">RODADA 1</span>
@@ -170,37 +180,46 @@
                 <span class="target-simple-telemetry" id="target-shots-inline">0 DISPAROS</span>
               </div>
 
-              <div class="target-toolbar-row">
-                <div class="toolbar-field">
-                  <label for="exam-mode-select" class="label-small">Modalidade</label>
-                  <select id="exam-mode-select" class="select-compact">
-                    <option value="TREINO_LIVRE" selected>Treino Livre / Precisão</option>
-                    <option value="PORTE_DEFESA">Porte · Defesa Pessoal</option>
-                    <option value="PORTE_FUNCIONAL">Porte · Funcional Condicionado</option>
-                  </select>
+              <details class="target-options-details" id="target-options-details">
+                <summary class="target-options-summary">Opções</summary>
+                <div class="target-options-body">
+                  <div class="target-toolbar-row">
+                    <div class="toolbar-field">
+                      <label for="exam-mode-select" class="label-small">Modalidade</label>
+                      <select id="exam-mode-select" class="select-compact">
+                        <option value="TREINO_LIVRE" selected>Treino Livre / Precisão</option>
+                        <option value="PORTE_DEFESA">Porte · Defesa Pessoal</option>
+                        <option value="PORTE_FUNCIONAL">Porte · Funcional Condicionado</option>
+                      </select>
+                    </div>
+                    <div class="toolbar-field">
+                      <label for="target-profile-select" class="label-small">Perfil do Alvo</label>
+                      <select id="target-profile-select" class="select-compact">
+                        <option value="AUTO">Automático (ArUco 5x5)</option>
+                        <option value="OLIMPICO_360">Alvo Olímpico (10..1)</option>
+                        <option value="CORES_360">Alvo 4 Cores (Rotina 24 Tiros)</option>
+                        <option value="SILHUETA_360">Alvo Silhueta SAT (5..1)</option>
+                      </select>
+                    </div>
+                    <label class="inline-check-label" for="chk-show-zones">
+                      <input type="checkbox" id="chk-show-zones" />
+                      <span>Zonas</span>
+                    </label>
+                    <label class="inline-check-label" for="chk-colorblind-mode">
+                      <input type="checkbox" id="chk-colorblind-mode" />
+                      <span>Daltônico 1-4</span>
+                    </label>
+                    <button id="btn-rescan-area" type="button" class="btn btn-secondary-action btn-compact">
+                      Reconhecer Área
+                    </button>
+                  </div>
                 </div>
-                <div class="toolbar-field">
-                  <label for="target-profile-select" class="label-small">Perfil do Alvo</label>
-                  <select id="target-profile-select" class="select-compact">
-                    <option value="AUTO">Automático (ArUco 5x5)</option>
-                    <option value="OLIMPICO_360">Alvo Olímpico (10..1)</option>
-                    <option value="CORES_360">Alvo 4 Cores (Rotina 24 Tiros)</option>
-                    <option value="SILHUETA_360">Alvo Silhueta SAT (5..1)</option>
-                  </select>
-                </div>
-                <label class="inline-check-label" for="chk-show-zones">
-                  <input type="checkbox" id="chk-show-zones" />
-                  <span>Zonas</span>
-                </label>
-                <button id="btn-rescan-area" type="button" class="btn btn-secondary-action btn-compact">
-                  Reconhecer Área
-                </button>
-              </div>
+              </details>
 
               <!-- Barra de Progresso de Etapas da Prova (visível em PORTE_DEFESA / PORTE_FUNCIONAL) -->
               <div class="exam-stage-bar" id="exam-stage-bar" hidden></div>
 
-              <!-- Controles Operacionais da Prova / Acessibilidade -->
+              <!-- Controles Operacionais da Prova -->
               <div class="exam-controls-row" id="exam-controls-row">
                 <div class="toolbar-field toolbar-field-sm" id="silhueta-split-field" hidden>
                   <label for="silhueta-split-select" class="label-small">Séries Silhueta</label>
@@ -209,10 +228,6 @@
                     <option value="1x10">1x10 tiros (40s)</option>
                   </select>
                 </div>
-                <label class="inline-check-label" for="chk-colorblind-mode">
-                  <input type="checkbox" id="chk-colorblind-mode" />
-                  <span>Daltônico 1-4</span>
-                </label>
                 <button id="btn-next-stage" type="button" class="btn btn-secondary-action btn-compact" hidden>
                   Avançar Etapa
                 </button>
@@ -300,6 +315,23 @@
           <!-- Canvas do Alvo Retificado -->
           <div class="target-canvas-box">
             <canvas id="calibrated-canvas" width="600" height="800"></canvas>
+            <div class="empty-state-panel target-empty-state" id="target-empty-state">
+              <div class="empty-state-icon" aria-hidden="true">
+                <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+                  <path d="M3 7V3h4"></path>
+                  <path d="M17 3h4v4"></path>
+                  <path d="M21 17v4h-4"></path>
+                  <path d="M7 21H3v-4"></path>
+                  <circle cx="12" cy="12" r="5"></circle>
+                  <circle cx="12" cy="12" r="1.5"></circle>
+                </svg>
+              </div>
+              <p class="empty-state-title">Nenhum alvo travado</p>
+              <p class="empty-state-sub">Ligue a câmera e enquadre os 4 cantos do alvo para liberar a pista.</p>
+              <button id="btn-empty-go-camera" type="button" class="btn btn-primary-action">
+                Ir para Câmera
+              </button>
+            </div>
           </div>
         </section>
       </div>
@@ -307,15 +339,23 @@
       <div class="middle-column">
         <!-- ABA 3: ESTATÍSTICAS & APACHE ECHARTS -->
         <section class="card tab-card" id="panel-stats" data-tab="estatisticas">
-          <div class="card-header-clean">
-            <div class="card-title-group">
-              <h2 class="card-title">Telemetria Balística</h2>
-              <p class="card-subtitle">Análise de agrupamento, rendimento e histórico em sessão</p>
+          <div class="empty-state-panel stats-empty-state" id="stats-empty-state">
+            <div class="empty-state-icon" aria-hidden="true">
+              <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+                <line x1="4" y1="20" x2="20" y2="20"></line>
+                <rect x="6" y="11" width="3" height="6"></rect>
+                <rect x="11" y="7" width="3" height="10"></rect>
+                <rect x="16" y="4" width="3" height="13"></rect>
+              </svg>
             </div>
-            <span class="tag-flat">Tempo Real</span>
+            <p class="empty-state-title">Nenhum disparo registrado ainda.</p>
+            <p class="empty-state-sub">Trave o alvo, toque em START e efetue os disparos para acompanhar os resultados.</p>
+            <button id="btn-empty-go-target" type="button" class="btn btn-primary-action">
+              Ir para o Alvo
+            </button>
           </div>
 
-          <div class="stats-desktop-grid">
+          <div class="stats-desktop-grid" id="stats-desktop-grid" data-stats-section="mapa">
             <div class="stats-left-col">
               <!-- Hero Card Veredito & Progresso -->
               <div class="stats-hero">
@@ -381,7 +421,13 @@
                 </div>
               </div>
 
-              <div class="chart-panel">
+              <div class="stats-subtabs" id="stats-subtabs" role="tablist" aria-label="Seções de Estatísticas">
+                <button type="button" class="stats-subtab-btn active" data-stats-section="mapa" role="tab" aria-selected="true">Mapa</button>
+                <button type="button" class="stats-subtab-btn" data-stats-section="graficos" role="tab" aria-selected="false">Gráficos</button>
+                <button type="button" class="stats-subtab-btn" data-stats-section="historico" role="tab" aria-selected="false">Histórico</button>
+              </div>
+
+              <div class="chart-panel" data-stats-panel="mapa">
                 <div class="chart-panel-header">
                   <h3 class="chart-title">Mapa do Alvo</h3>
                   <span class="chart-subtitle">Zonas reconhecidas e centro médio</span>
@@ -389,7 +435,7 @@
                 <div id="chart-target-map" class="echarts-box echarts-target-box"></div>
               </div>
 
-              <div class="stats-tables-row">
+              <div class="stats-tables-row" data-stats-panel="historico">
                 <!-- Histórico de Rodadas (Estilo TopProducts.tsx) -->
                 <div class="shots-history-box">
                   <div class="shots-history-header">
@@ -400,7 +446,7 @@
                     <button id="btn-reset-rounds" type="button" class="btn btn-secondary-action btn-compact">Zerar Rodadas</button>
                   </div>
                   <div class="shots-table-scroll">
-                    <table class="shots-table">
+                    <table class="shots-table rounds-history-table">
                       <thead>
                         <tr>
                           <th>Etapa/Rod.</th>
@@ -430,7 +476,7 @@
                     </div>
                   </div>
                   <div class="shots-table-scroll">
-                    <table class="shots-table">
+                    <table class="shots-table shots-history-table">
                       <thead>
                         <tr>
                           <th>#</th>
@@ -452,7 +498,7 @@
               </div>
             </div>
 
-            <div class="stats-right-col">
+            <div class="stats-right-col" data-stats-panel="graficos">
               <!-- Gráficos Apache ECharts -->
               <div class="charts-stack">
                 <div class="charts-duo-row">
@@ -511,125 +557,135 @@
             </div>
 
             <div class="ajustes-col-left">
-              <div class="ajustes-group">
-                <label for="fps-select" class="label-small">Taxa de Quadros (FPS)</label>
-                <select id="fps-select" class="select-clean">
-                  <option value="10">10 FPS (Econômia)</option>
-                  <option value="15" selected>15 FPS (Padrão)</option>
-                  <option value="30">30 FPS (Estável)</option>
-                  <option value="60">60 FPS (Perfomance)</option>
-                </select>
-              </div>
+              <details class="ajustes-advanced-details" id="ajustes-advanced-camera">
+                <summary class="ajustes-advanced-summary">
+                  <span>Ajustes avançados</span>
+                  <span class="label-small">FPS e Resolução</span>
+                </summary>
+                <div class="ajustes-advanced-body">
+                  <div class="ajustes-group">
+                    <label for="fps-select" class="label-small">Taxa de Quadros (FPS)</label>
+                    <select id="fps-select" class="select-clean">
+                      <option value="10">10 FPS (Econômia)</option>
+                      <option value="15" selected>15 FPS (Padrão)</option>
+                      <option value="30">30 FPS (Estável)</option>
+                      <option value="60">60 FPS (Perfomance)</option>
+                    </select>
+                  </div>
 
-              <div class="ajustes-group">
-                <label for="resolution-select" class="label-small">Resolução da Câmera</label>
-                <select id="resolution-select" class="select-clean">
-                  <option value="640x480" selected>640x480 (VGA - Padrão)</option>
-                  <option value="960x540">960x540 (qHD - Estável)</option>
-                  <option value="1280x720">1280x720 (HD - Alta performance)</option>
-                </select>
-              </div>
-
-              <div class="ajustes-toggle-row">
-                <label class="toggle-item" for="chk-flip">
-                  <span>Espelhar Câmera Horizontalmente</span>
-                  <input type="checkbox" id="chk-flip" class="toggle-input" />
-                </label>
-              </div>
+                  <div class="ajustes-group">
+                    <label for="resolution-select" class="label-small">Resolução da Câmera</label>
+                    <select id="resolution-select" class="select-clean">
+                      <option value="640x480" selected>640x480 (VGA - Padrão)</option>
+                      <option value="960x540">960x540 (qHD - Estável)</option>
+                      <option value="1280x720">1280x720 (HD - Alta performance)</option>
+                    </select>
+                  </div>
+                </div>
+              </details>
             </div>
 
             <div class="ajustes-col-right">
-              <div class="ajustes-slider-block">
-                <div class="slider-header">
-                  <label for="slider-threshold" class="label-small">Sensibilidade de Brilho Laser</label>
-                  <span id="threshold-val" class="slider-badge">210</span>
-                </div>
-                <input type="range" id="slider-threshold" min="150" max="255" value="210" class="range-clean" />
-              </div>
-
-              <div class="ajustes-slider-block">
-                <div class="slider-header">
-                  <label for="slider-purity" class="label-small">Pureza de Cor do Laser</label>
-                  <span id="purity-val" class="slider-badge">38</span>
-                </div>
-                <input type="range" id="slider-purity" min="10" max="100" value="38" class="range-clean" />
-              </div>
-
-              <div class="ajustes-slider-block">
-                <div class="slider-header">
-                  <label for="slider-exposure" class="label-small">Subexposição da Câmera (Anti-Reflexo)</label>
-                  <span id="exposure-val" class="slider-badge">0%</span>
-                </div>
-                <input type="range" id="slider-exposure" min="0" max="100" value="0" class="range-clean" />
-              </div>
-
               <div class="ajustes-auto-calibrate">
                 <button id="btn-auto-calibrate-laser" type="button" class="btn btn-primary-action" style="width: 100%;">
                   AUTO-CALIBRAR AMBIENTE (1s)
                 </button>
+                <p class="ajustes-help-text">Aponte para o alvo sem disparar e toque aqui.</p>
                 <div class="auto-calibrate-status" id="auto-calibrate-status"></div>
               </div>
 
-              <div class="ajustes-adaptive-block" id="adaptive-laser-block">
-                <div class="imu-block-header">
-                  <span class="label-small">Adaptação Contínua &amp; Dark Zone</span>
-                  <button id="btn-reset-laser-adapt-defaults" type="button" class="btn btn-secondary-compact">
-                    Restaurar Padrão
-                  </button>
-                </div>
-
-                <label class="toggle-item toggle-item-nested" for="chk-continuous-adapt">
-                  <span>Adaptação Contínua de Iluminação</span>
-                  <input type="checkbox" id="chk-continuous-adapt" class="toggle-input" checked />
-                </label>
-
-                <div class="ajustes-nested-field">
-                  <label for="select-adapt-speed" class="label-small">Velocidade de Adaptação</label>
-                  <select id="select-adapt-speed" class="select-clean">
-                    <option value="slow">Lenta (Ambiente Estável)</option>
-                    <option value="normal" selected>Normal (Padrão)</option>
-                    <option value="fast">Rápida (Luz Variável)</option>
-                  </select>
-                </div>
-
-                <label class="toggle-item toggle-item-nested" for="chk-dark-zone">
-                  <span>Detecção em Zona Escura (Dark Zone)</span>
-                  <input type="checkbox" id="chk-dark-zone" class="toggle-input" checked />
-                </label>
-
-                <div class="imu-slider-item">
-                  <div class="slider-header">
-                    <label for="slider-dark-zone-sens" class="label-small">Sensibilidade Dark Zone</label>
-                    <span id="dark-zone-sens-val" class="slider-badge">50%</span>
+              <details class="ajustes-advanced-details" id="ajustes-advanced-laser">
+                <summary class="ajustes-advanced-summary">
+                  <span>Ajustes avançados</span>
+                  <span class="label-small">Laser, Dark Zone, IMU e Plotter</span>
+                </summary>
+                <div class="ajustes-advanced-body">
+                  <div class="ajustes-slider-block">
+                    <div class="slider-header">
+                      <label for="slider-threshold" class="label-small">Sensibilidade de Brilho Laser</label>
+                      <span id="threshold-val" class="slider-badge">210</span>
+                    </div>
+                    <input type="range" id="slider-threshold" min="150" max="255" value="210" class="range-clean" />
                   </div>
-                  <input type="range" id="slider-dark-zone-sens" min="0" max="100" step="5" value="50" class="range-clean" />
-                </div>
 
-                <p class="dark-zone-help">
-                  A <strong>Dark Zone</strong> captura disparos sobre áreas pretas (onde o vermelho sobe pouco), combinando piso dinâmico de ruído escuro, rejeição proporcional contra luz branca/quente e coerência mínima para eliminar ruído isolado.
-                </p>
-
-                <button id="btn-open-serial-plotter" type="button" class="btn btn-secondary-action" style="width: 100%;">
-                  Serial Plotter (Diagnóstico em Tempo Real)
-                </button>
-              </div>
-
-              <div class="ajustes-imu-block" id="imu-sensitivity-block">
-                <div class="imu-block-header">
-                  <span class="label-small">Sensibilidade IMU (Anti-Tremor)</span>
-                  <button id="btn-reset-imu-defaults" type="button" class="btn btn-secondary-compact">
-                    Restaurar Padrão
-                  </button>
-                </div>
-
-                <div class="imu-slider-item">
-                  <div class="slider-header">
-                    <label for="slider-imu-accel" class="label-small">Acelerômetro (Vibração)</label>
-                    <span id="imu-accel-val" class="slider-badge">0.7 m/s²</span>
+                  <div class="ajustes-slider-block">
+                    <div class="slider-header">
+                      <label for="slider-purity" class="label-small">Pureza de Cor do Laser</label>
+                      <span id="purity-val" class="slider-badge">38</span>
+                    </div>
+                    <input type="range" id="slider-purity" min="10" max="100" value="38" class="range-clean" />
                   </div>
-                  <input type="range" id="slider-imu-accel" min="0.2" max="3.0" step="0.1" value="0.7" class="range-clean" />
+
+                  <div class="ajustes-slider-block">
+                    <div class="slider-header">
+                      <label for="slider-exposure" class="label-small">Subexposição da Câmera (Anti-Reflexo)</label>
+                      <span id="exposure-val" class="slider-badge">0%</span>
+                    </div>
+                    <input type="range" id="slider-exposure" min="0" max="100" value="0" class="range-clean" />
+                  </div>
+
+                  <div class="ajustes-adaptive-block" id="adaptive-laser-block">
+                    <div class="imu-block-header">
+                      <span class="label-small">Adaptação Contínua &amp; Dark Zone</span>
+                      <button id="btn-reset-laser-adapt-defaults" type="button" class="btn btn-secondary-compact">
+                        Restaurar Padrão
+                      </button>
+                    </div>
+
+                    <label class="toggle-item toggle-item-nested" for="chk-continuous-adapt">
+                      <span>Adaptação Contínua de Iluminação</span>
+                      <input type="checkbox" id="chk-continuous-adapt" class="toggle-input" checked />
+                    </label>
+
+                    <div class="ajustes-nested-field">
+                      <label for="select-adapt-speed" class="label-small">Velocidade de Adaptação</label>
+                      <select id="select-adapt-speed" class="select-clean">
+                        <option value="slow">Lenta (Ambiente Estável)</option>
+                        <option value="normal" selected>Normal (Padrão)</option>
+                        <option value="fast">Rápida (Luz Variável)</option>
+                      </select>
+                    </div>
+
+                    <label class="toggle-item toggle-item-nested" for="chk-dark-zone">
+                      <span>Detecção em Zona Escura (Dark Zone)</span>
+                      <input type="checkbox" id="chk-dark-zone" class="toggle-input" checked />
+                    </label>
+
+                    <div class="imu-slider-item">
+                      <div class="slider-header">
+                        <label for="slider-dark-zone-sens" class="label-small">Sensibilidade Dark Zone</label>
+                        <span id="dark-zone-sens-val" class="slider-badge">50%</span>
+                      </div>
+                      <input type="range" id="slider-dark-zone-sens" min="0" max="100" step="5" value="50" class="range-clean" />
+                    </div>
+
+                    <p class="dark-zone-help">
+                      A <strong>Dark Zone</strong> captura disparos sobre áreas pretas (onde o vermelho sobe pouco), combinando piso dinâmico de ruído escuro, rejeição proporcional contra luz branca/quente e coerência mínima para eliminar ruído isolado.
+                    </p>
+
+                    <button id="btn-open-serial-plotter" type="button" class="btn btn-secondary-action" style="width: 100%;">
+                      Serial Plotter (Diagnóstico em Tempo Real)
+                    </button>
+                  </div>
+
+                  <div class="ajustes-imu-block" id="imu-sensitivity-block">
+                    <div class="imu-block-header">
+                      <span class="label-small">Sensibilidade IMU (Anti-Tremor)</span>
+                      <button id="btn-reset-imu-defaults" type="button" class="btn btn-secondary-compact">
+                        Restaurar Padrão
+                      </button>
+                    </div>
+
+                    <div class="imu-slider-item">
+                      <div class="slider-header">
+                        <label for="slider-imu-accel" class="label-small">Acelerômetro (Vibração)</label>
+                        <span id="imu-accel-val" class="slider-badge">0.7 m/s²</span>
+                      </div>
+                      <input type="range" id="slider-imu-accel" min="0.2" max="3.0" step="0.1" value="0.7" class="range-clean" />
+                    </div>
+                  </div>
                 </div>
-              </div>
+              </details>
             </div>
           </div>
         </section>
@@ -637,7 +693,7 @@
     </main>
 
     <!-- Modal Enxuto de Identificação Opcional para Relatório PDF -->
-    <div class="pdf-modal-backdrop" id="pdf-export-modal" role="dialog" aria-modal="true" aria-labelledby="pdf-modal-title" hidden>
+    <div class="pdf-modal-backdrop" id="pdf-export-modal" data-jspdf-src="lib/jspdf.umd.min.js" role="dialog" aria-modal="true" aria-labelledby="pdf-modal-title" hidden>
       <div class="pdf-modal-card">
         <div class="pdf-modal-header">
           <div>
@@ -762,6 +818,7 @@
           </svg>
         </span>
         <span class="nav-label">Câmera</span>
+        <span class="tab-lock-dot" aria-hidden="true"></span>
       </button>
 
       <button type="button" class="nav-item" data-target="alvo">
@@ -786,6 +843,7 @@
           </svg>
         </span>
         <span class="nav-label">Estatísticas</span>
+        <span class="tab-shot-badge" data-stats-count aria-hidden="true">0</span>
       </button>
 
       <button type="button" class="nav-item" data-target="ajustes">
@@ -800,14 +858,13 @@
     </nav>
   </div>
 
-  <!-- Dicionários ArUco + Apache ECharts + jsPDF + Motor de Rodadas & Alvo (100% Offline) -->
-  <script src="lib/aruco_dictionaries.js"></script>
-  <script src="lib/aruco_universal.js"></script>
-  <script src="lib/echarts.min.js"></script>
-  <script src="lib/jspdf.umd.min.js"></script>
-  <script src="ballistics_echarts.js"></script>
-  <script src="exam_pdf_report.js"></script>
-  <script src="laser_plotter.js"></script>
-  <script src="app.js"></script>
+  <!-- Dicionários ArUco + Apache ECharts + Motor de Rodadas & Alvo (100% Offline, jsPDF sob demanda) -->
+  <script defer src="lib/aruco_dictionaries.js"></script>
+  <script defer src="lib/aruco_universal.js"></script>
+  <script defer src="lib/echarts.min.js"></script>
+  <script defer src="ballistics_echarts.js"></script>
+  <script defer src="exam_pdf_report.js"></script>
+  <script defer src="laser_plotter.js"></script>
+  <script defer src="app.js"></script>
 </body>
 </html>

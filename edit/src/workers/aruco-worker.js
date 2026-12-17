@@ -23,16 +23,46 @@ function nowMs() {
     : Date.now();
 }
 
-function replyWithBuffer(msg, buffer) {
-  if (buffer instanceof ArrayBuffer && buffer.byteLength > 0) {
-    msg.payload.recycledBuffer = buffer;
-    self.postMessage(msg, [buffer]);
-  } else {
-    self.postMessage(msg);
-  }
+function replyWithBuffer(msg, _buffer) {
+  self.postMessage(msg);
 }
 
-function detectForMode(rgbaData, width, height, targetSize, mode, expectedDictionary) {
+function remapAtlasMarkers(rawMarkers, atlasLayout) {
+  if (!atlasLayout || !Array.isArray(atlasLayout.tiles) || atlasLayout.tiles.length === 0) {
+    return rawMarkers;
+  }
+  const mapped = [];
+  for (const m of rawMarkers) {
+    if (!m || !m.center) continue;
+    const cx = m.center.x;
+    const cy = m.center.y;
+    const tile = atlasLayout.tiles.find(t =>
+      cx >= t.dx && cx <= (t.dx + t.dw) &&
+      cy >= t.dy && cy <= (t.dy + t.dh)
+    );
+    if (!tile) continue;
+    const scaleX = tile.dw > 0 ? (tile.sw / tile.dw) : 1;
+    const scaleY = tile.dh > 0 ? (tile.sh / tile.dh) : 1;
+    const scaleAvg = (scaleX + scaleY) * 0.5;
+    mapped.push({
+      ...m,
+      avgSide: (m.avgSide || 0) * scaleAvg,
+      center: {
+        x: tile.sx + (cx - tile.dx) * scaleX,
+        y: tile.sy + (cy - tile.dy) * scaleY
+      },
+      corners: Array.isArray(m.corners)
+        ? m.corners.map(c => ({
+            x: tile.sx + (c.x - tile.dx) * scaleX,
+            y: tile.sy + (c.y - tile.dy) * scaleY
+          }))
+        : []
+    });
+  }
+  return mapped;
+}
+
+function detectForMode(rgbaData, width, height, targetSize, mode, expectedDictionary, isAtlas = false) {
   const isWatchdog = mode === "watchdog";
   const origCascade = detector.searchCascade;
   const prevDict = detector.activeDictionaryName;
@@ -45,6 +75,9 @@ function detectForMode(rgbaData, width, height, targetSize, mode, expectedDictio
   try {
     const origMax = Math.max(width, height);
     if (isWatchdog) {
+      if (isAtlas) {
+        return detector.detectMarkers(rgbaData, width, height);
+      }
       // Em watchdog, usa somente a escala ja validada (_lastGoodDim) quando disponivel para evitar escalar ate 1920px em oclusao parcial
       const goodDim = detector._lastGoodDim;
       if (goodDim && goodDim < origMax && typeof detector._downsample === "function") {
@@ -153,15 +186,21 @@ self.onmessage = function(e) {
         return;
       }
 
-      const { width, height, targetSize, markerCache, markerCacheTtlMs, now, expectedDictionary } = payload;
+      const { width, height, targetSize, markerCache, markerCacheTtlMs, now, expectedDictionary, atlasLayout } = payload;
       const rgbaData = new Uint8ClampedArray(buf);
+      const isAtlas = Boolean(atlasLayout && Array.isArray(atlasLayout.tiles) && atlasLayout.tiles.length > 0);
       const tDetect0 = nowMs();
-      const rawMarkers = detectForMode(rgbaData, width, height, targetSize, mode, expectedDictionary);
+      let rawMarkers = detectForMode(rgbaData, width, height, targetSize, mode, expectedDictionary, isAtlas);
+      if (mode === "watchdog" && isAtlas) {
+        rawMarkers = remapAtlasMarkers(rawMarkers, atlasLayout);
+      }
       const tDetect1 = nowMs();
 
       // Modo watchdog nao precisa manter nem serializar markerCache
       if (mode === "watchdog") {
-        const directCorners = ArUcoUniversalDetector.identifyTargetCorners(rawMarkers, width, height);
+        const refW = isAtlas && atlasLayout.fullWidth ? atlasLayout.fullWidth : width;
+        const refH = isAtlas && atlasLayout.fullHeight ? atlasLayout.fullHeight : height;
+        const directCorners = ArUcoUniversalDetector.identifyTargetCorners(rawMarkers, refW, refH);
         const tEnd = nowMs();
         replyWithBuffer({
           type: "detect-result",
@@ -172,6 +211,7 @@ self.onmessage = function(e) {
             markerCache: [],
             requestId,
             mode,
+            isAtlas,
             sentAt,
             perf: {
               detectMs: +(tDetect1 - tDetect0).toFixed(2),
