@@ -1731,3 +1731,25 @@ Este arquivo registra todas as modificações, criações de módulos e decisõe
 * **Como Testar:**
   - `.venv/bin/pytest test/test_frontend_diagnostics.py -k test_plano27_inicio_simulado_briefing_e_audio_diferenciado -v` (`1 passed`)
   - `.venv/bin/pytest test/test_frontend_diagnostics.py test/test_plano26_aruco_autozoom_jspdf.py test/test_backend_and_cadence.py -q` (`91 passed, 4 failed` — apenas as 4 falhas pré-existentes dos IDs órfãos de IMU `slider-imu-gyro`, `imu-gyro-val`, `slider-imu-orient`, `imu-orient-val`).
+
+
+---
+
+## [2026-12-18 12:03] - Plano 28: Configuração de Tailwind CSS v3, shadcn/ui e Magic UI em `lib/nickelfox-v1.0.0/`
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluído
+* **Motivo da Alteração:** Preparar a base de estilos em `lib/nickelfox-v1.0.0/` com Tailwind CSS v3, shadcn/ui e componentes do Magic UI (`shimmer-button` e `border-beam`), preservando `edit/src/`, `backup/`, `data/` e `android_app/`.
+* **Modificações Realizadas:**
+  1. **Dependências (`lib/nickelfox-v1.0.0/package.json`):**
+     - Mantido `tailwindcss@^3.4.19`, `postcss`, `autoprefixer`, `framer-motion`, `clsx` e `lucide-react`.
+     - Ajustado `tailwind-merge` para `^2.6.0` (compatível com Tailwind v3) e instalados `class-variance-authority` e `tailwindcss-animate`.
+  2. **Alias `@/*` e Configuração ESM (`tsconfig.json`, `vite.config.ts`, `tailwind.config.js`, `src/routes/router.tsx`):**
+     - Adicionado `baseUrl: "."` e `"@/*": ["./src/*"]` em `tsconfig.json` mantendo `"*": ["./src/*"]`, além de `resolve.alias['@']` em `vite.config.ts`.
+     - Configurado `tailwind.config.js` em ESM (`import tailwindcssAnimate from 'tailwindcss-animate'`) com `darkMode: ['class']`, `content` para `./index.html` e `./src/**/*.{js,ts,jsx,tsx}`, e keyframes/animações `shimmer-slide` e `spin-around`.
+     - Removida a anotação incompatível `: Partial<RouterProps>` em `src/routes/router.tsx` para compilação estrita do TypeScript.
+  3. **shadcn/ui, Magic UI e Regras Visuais (`components.json`, `src/lib/utils.ts`, `src/index.css`, `src/components/ui/`):**
+     - Inicializado shadcn/ui (`shadcn@2.3.0 init -d -y`) e convertidas as variáveis de tema em `src/index.css` de `oklch(...)` para canais HSL compatíveis com Tailwind v3, substituindo o `@import` da fonte `Inter` por `Plus Jakarta Sans` abaixo de `@import` e adicionando `@tailwind base/components/utilities`.
+     - Adicionados `src/components/ui/shimmer-button.tsx` e `src/components/ui/border-beam.tsx` e adaptados para Tailwind v3 (`framer-motion`, `inset-[var(--cut)]`, `bg-gradient-to-l`, `[mask-composite:intersect]`) e para as regras visuais do projeto (`borderRadius` padrão `"10px"` sem pílula e paleta `#4caf50` / `#f57c00` sem roxo).
+* **Como Testar:**
+  - `cd lib/nickelfox-v1.0.0 && npm run build` (`tsc && vite build` concluído com código 0).
