@@ -189,10 +189,80 @@
     B: { code: 'B', label: 'AZUL', speech: 'Azul', audioSrc: 'assets/audio/Azul.wav', hex: '#2563eb', num: 4, numLabel: '4', numSpeech: 'Quatro' }
   };
 
-  // Regras Oficiais de Prova de Porte (Cartilha ANP/DGP/PF) + Treino Livre
+  // Regras Práticas de Treino para Prova de Porte (Cartilha ANP/DGP/PF) + Treino Livre
   const EXAM_PASS_THRESHOLD_PCT = 60;
   const EXAM_PENALTY_POINTS = 5;
   const POST_TIME_CAPTURE_WINDOW_SEC = 2.5;
+
+  const CARTILHA_SAFETY_REMINDERS = [
+    'Trate a arma sempre como carregada e aponte somente para o alvo.',
+    'Mantenha o dedo estendido fora do gatilho até o comando sonoro de início (ATIRE!).',
+    'Em caso de nega ou pane, mantenha a arma apontada ao alvo (~30s), registre a pane e repita os disparos faltantes.',
+    'Utilize óculos de proteção e abafadores durante toda a sessão de treino.',
+    'Inicie na posição de retenção (arma travada, se aplicável) e aguarde a liberação da pista.'
+  ];
+
+  const CARTILHA_TRIGGER_GUIDANCE =
+    'Ação simples: armada e travada até o sinal. Dupla ação: 1º disparo em ação dupla e demais em simples (revólveres: todos em dupla).';
+
+  function createSilhuetaExamStage(distanceM) {
+    return {
+      id: `silhueta_${distanceM}m`,
+      label: `Parte I · Silhueta ${distanceM}m`,
+      shortLabel: `Silhueta ${distanceM}m`,
+      profile: 'SILHUETA_360',
+      distanceM,
+      totalShots: 10,
+      maxPoints: 50,
+      passPoints: 30,
+      passPct: 60,
+      supportsSplitToggle: true,
+      briefing: {
+        reference: 'Cartilha SAT/ANP · Treino Prático de Porte',
+        targetLabel: 'Silhueta Humanoide SAT/ANP (5 a 0 pts)',
+        readyPosition: 'Posição de retenção, arma travada (se aplicável) e dedo fora do gatilho até o sinal sonoro.',
+        scoringRule: 'Zonas decrescentes de 5 a 0 pontos. Impacto que corta a linha conta o maior valor.',
+        penalties: [
+          'Disparo após o encerramento do tempo ou infração de segurança encerra a simulação.'
+        ],
+        triggerGuidance: CARTILHA_TRIGGER_GUIDANCE,
+        malfunctionGuidance: 'Em caso de pane, mantenha o cano apontado para o alvo, toque em "Registrar Pane" e repita os tiros faltantes na série.',
+        safetyReminders: CARTILHA_SAFETY_REMINDERS
+      }
+    };
+  }
+
+  function createCoresExamStage(parTimeSec) {
+    return {
+      id: 'cores_7m',
+      label: `Parte II · 4 Cores 7m (${parTimeSec}s)`,
+      shortLabel: '4 Cores 7m',
+      profile: 'CORES_360',
+      distanceM: 7,
+      totalShots: 24,
+      seriesCount: 6,
+      shotsPerSeries: 4,
+      parTimeSec,
+      maxPoints: 120,
+      passPoints: 72,
+      passPct: 60,
+      supportsSplitToggle: false,
+      briefing: {
+        reference: 'Cartilha SAT/ANP · Treino Prático de Porte',
+        targetLabel: 'Alvo 4 Cores SAT/ANP (5, 4, 3 e 0 pts)',
+        readyPosition: 'Posição de retenção, dedo fora do gatilho. Aguarde o comando das 2 cores e o buzzer de início.',
+        scoringRule: '6 séries de 4 tiros (2 em cada cor anunciada). Zonas 5, 4, 3 e 0 pts; corte na linha conta o maior valor. Em modo daltônico, use os números 1 a 4.',
+        penalties: [
+          '-5 pts para cada impacto em cor diferente da comandada.',
+          '-5 pts para cada disparo efetuado após o apito de encerramento.',
+          'Disparo fora do conjunto das 4 cores: 0 pts (sem penalidade extra).'
+        ],
+        triggerGuidance: CARTILHA_TRIGGER_GUIDANCE,
+        malfunctionGuidance: 'Em caso de pane, mantenha a arma apontada para o alvo, toque em "Registrar Pane" e conclua os tiros faltantes da série.',
+        safetyReminders: CARTILHA_SAFETY_REMINDERS
+      }
+    };
+  }
 
   const EXAM_MODES = {
     PORTE_DEFESA: {
@@ -203,45 +273,9 @@
       passThresholdPct: EXAM_PASS_THRESHOLD_PCT,
       silhuetaSplitOptions: ['2x5', '1x10'],
       stages: [
-        {
-          id: 'silhueta_5m',
-          label: 'Parte I · Silhueta 5m',
-          shortLabel: 'Silhueta 5m',
-          profile: 'SILHUETA_360',
-          distanceM: 5,
-          totalShots: 10,
-          maxPoints: 50,
-          passPoints: 30,
-          passPct: 60,
-          supportsSplitToggle: true
-        },
-        {
-          id: 'silhueta_7m',
-          label: 'Parte I · Silhueta 7m',
-          shortLabel: 'Silhueta 7m',
-          profile: 'SILHUETA_360',
-          distanceM: 7,
-          totalShots: 10,
-          maxPoints: 50,
-          passPoints: 30,
-          passPct: 60,
-          supportsSplitToggle: true
-        },
-        {
-          id: 'cores_7m',
-          label: 'Parte II · 4 Cores 7m (10s)',
-          shortLabel: '4 Cores 7m',
-          profile: 'CORES_360',
-          distanceM: 7,
-          totalShots: 24,
-          seriesCount: 6,
-          shotsPerSeries: 4,
-          parTimeSec: 10,
-          maxPoints: 120,
-          passPoints: 72,
-          passPct: 60,
-          supportsSplitToggle: false
-        }
+        createSilhuetaExamStage(5),
+        createSilhuetaExamStage(7),
+        createCoresExamStage(10)
       ]
     },
     PORTE_FUNCIONAL: {
@@ -252,45 +286,9 @@
       passThresholdPct: EXAM_PASS_THRESHOLD_PCT,
       silhuetaSplitOptions: ['2x5', '1x10'],
       stages: [
-        {
-          id: 'silhueta_5m',
-          label: 'Parte I · Silhueta 5m',
-          shortLabel: 'Silhueta 5m',
-          profile: 'SILHUETA_360',
-          distanceM: 5,
-          totalShots: 10,
-          maxPoints: 50,
-          passPoints: 30,
-          passPct: 60,
-          supportsSplitToggle: true
-        },
-        {
-          id: 'silhueta_7m',
-          label: 'Parte I · Silhueta 7m',
-          shortLabel: 'Silhueta 7m',
-          profile: 'SILHUETA_360',
-          distanceM: 7,
-          totalShots: 10,
-          maxPoints: 50,
-          passPoints: 30,
-          passPct: 60,
-          supportsSplitToggle: true
-        },
-        {
-          id: 'cores_7m',
-          label: 'Parte II · 4 Cores 7m (8s)',
-          shortLabel: '4 Cores 7m',
-          profile: 'CORES_360',
-          distanceM: 7,
-          totalShots: 24,
-          seriesCount: 6,
-          shotsPerSeries: 4,
-          parTimeSec: 8,
-          maxPoints: 120,
-          passPoints: 72,
-          passPct: 60,
-          supportsSplitToggle: false
-        }
+        createSilhuetaExamStage(5),
+        createSilhuetaExamStage(7),
+        createCoresExamStage(8)
       ]
     },
     TREINO_LIVRE: {
@@ -300,7 +298,16 @@
       isExam: false,
       passThresholdPct: EXAM_PASS_THRESHOLD_PCT,
       silhuetaSplitOptions: ['2x5', '1x10'],
-      stages: []
+      stages: [],
+      briefing: {
+        reference: 'Treino Livre de Precisão e Cadência',
+        readyPosition: 'Posição de retenção ou pronto, dedo estendido fora do gatilho até o sinal sonoro de início.',
+        scoringRule: 'Pontuação conforme o perfil de alvo selecionado. Referência de aproveitamento >= 60%.',
+        penalties: [],
+        triggerGuidance: 'Acionamento progressivo e controle de visada sem antecipação de recuo.',
+        malfunctionGuidance: 'Em caso de pane, mantenha a arma apontada para o alvo e solucione com segurança.',
+        safetyReminders: CARTILHA_SAFETY_REMINDERS
+      }
     }
   };
 
@@ -374,6 +381,15 @@
       malfunctions: [],
       stageResults: {},
       examStatus: 'IN_PROGRESS'
+    },
+    briefing: {
+      modalOpen: false,
+      modeId: null,
+      instructionsOnly: false,
+      overlayPhase: 'idle',
+      countdownValue: 0,
+      countdownTimerId: null,
+      goOverlayTimerId: null
     },
     charts: {
       targetMap: null,
@@ -986,29 +1002,130 @@
 
   // ==================== GESTÃO DE RODADAS & CRONÔMETRO ====================
 
-  function playShotTimerBeep(freq = 1850, durationMs = 220) {
+  function _ensureAudioContext() {
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
+      if (!AudioCtx) return null;
       if (!analyticsState.audioCtx) {
         analyticsState.audioCtx = new AudioCtx();
       }
-      if (analyticsState.audioCtx.state === 'suspended') {
+      if (analyticsState.audioCtx && analyticsState.audioCtx.state === 'suspended' && typeof analyticsState.audioCtx.resume === 'function') {
         analyticsState.audioCtx.resume();
       }
-      const osc = analyticsState.audioCtx.createOscillator();
-      const gain = analyticsState.audioCtx.createGain();
-      const now = analyticsState.audioCtx.currentTime;
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now);
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.exponentialRampToValueAtTime(0.28, now + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + durationMs / 1000);
-      osc.connect(gain);
-      gain.connect(analyticsState.audioCtx.destination);
+      return analyticsState.audioCtx;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function _playSynthesizedTone(options = {}) {
+    try {
+      const ctx = _ensureAudioContext();
+      if (!ctx || typeof ctx.createOscillator !== 'function' || typeof ctx.createGain !== 'function') {
+        return false;
+      }
+      const type = options.type || 'sine';
+      const freq = Number(options.freq) || 1050;
+      const endFreq = typeof options.endFreq === 'number' ? options.endFreq : null;
+      const durationMs = Math.max(20, Number(options.durationMs) || 80);
+      const durationSec = durationMs / 1000;
+      const gainPeak = typeof options.gainPeak === 'number' ? options.gainPeak : 0.28;
+      const attackSec = typeof options.attackSec === 'number' ? options.attackSec : 0.012;
+      const filterFreq = typeof options.filterFreq === 'number' ? options.filterFreq : null;
+
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const now = typeof ctx.currentTime === 'number' ? ctx.currentTime : 0;
+
+      osc.type = type;
+      if (osc.frequency && typeof osc.frequency.setValueAtTime === 'function') {
+        osc.frequency.setValueAtTime(freq, now);
+        if (endFreq !== null && typeof osc.frequency.linearRampToValueAtTime === 'function') {
+          osc.frequency.linearRampToValueAtTime(endFreq, now + durationSec);
+        }
+      }
+
+      if (gain.gain && typeof gain.gain.setValueAtTime === 'function') {
+        gain.gain.setValueAtTime(0.001, now);
+        if (typeof gain.gain.exponentialRampToValueAtTime === 'function') {
+          gain.gain.exponentialRampToValueAtTime(gainPeak, now + Math.min(attackSec, durationSec * 0.4));
+          gain.gain.exponentialRampToValueAtTime(0.001, now + durationSec);
+        }
+      }
+
+      let tailNode = osc;
+      if (filterFreq && typeof ctx.createBiquadFilter === 'function') {
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        if (filter.frequency && typeof filter.frequency.setValueAtTime === 'function') {
+          filter.frequency.setValueAtTime(filterFreq, now);
+        }
+        tailNode.connect(filter);
+        tailNode = filter;
+      }
+
+      tailNode.connect(gain);
+      gain.connect(ctx.destination);
       osc.start(now);
-      osc.stop(now + durationMs / 1000 + 0.02);
-    } catch (e) {}
+      osc.stop(now + durationSec + 0.02);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function playCountdownTickSound() {
+    return _playSynthesizedTone({
+      type: 'triangle',
+      freq: 660,
+      durationMs: 80,
+      gainPeak: 0.20,
+      attackSec: 0.01
+    });
+  }
+
+  function playStartTimerSound() {
+    return _playSynthesizedTone({
+      type: 'square',
+      freq: 2400,
+      durationMs: 320,
+      filterFreq: 3200,
+      gainPeak: 0.30,
+      attackSec: 0.01
+    });
+  }
+
+  function playOvertimeWhistle() {
+    return _playSynthesizedTone({
+      type: 'sawtooth',
+      freq: 950,
+      durationMs: 450,
+      filterFreq: 2200,
+      gainPeak: 0.28,
+      attackSec: 0.015
+    });
+  }
+
+  function playStopTimerSound() {
+    return _playSynthesizedTone({
+      type: 'triangle',
+      freq: 780,
+      endFreq: 520,
+      durationMs: 140,
+      gainPeak: 0.22,
+      attackSec: 0.01
+    });
+  }
+
+  function playShotTimerBeep(freq = 1850, durationMs = 220, options = {}) {
+    return _playSynthesizedTone({
+      type: options.type || 'sine',
+      freq,
+      endFreq: options.endFreq,
+      durationMs,
+      filterFreq: options.filterFreq,
+      gainPeak: typeof options.gainPeak === 'number' ? options.gainPeak : 0.28
+    });
   }
 
   function formatChrono(seconds) {
@@ -1454,6 +1571,37 @@
           ? `Prova encerrada: ELIMINADO (${examEval.reason || 'Segurança'}).`
           : `Prova concluída: ${examEval.status} · ${examEval.netPoints}/${examEval.maxPoints} pts (${examEval.accuracyPct.toFixed(1)}%).`;
       }
+    }
+
+    updateExamActionBarUI();
+    if (analyticsState.briefing.modalOpen) {
+      refreshExamBriefingModal();
+    }
+  }
+
+  function updateExamActionBarUI() {
+    if (typeof document === 'undefined') return;
+    const modeLabelEl = document.getElementById('exam-action-mode-label');
+    const metaEl = document.getElementById('exam-action-meta');
+    const btnOpenBriefing = document.getElementById('btn-open-exam-briefing');
+    const data = getStageBriefingData();
+
+    if (modeLabelEl) {
+      modeLabelEl.textContent = data.isExam
+        ? `${data.modeShortLabel} · ${data.stageShortLabel}`
+        : data.modeShortLabel;
+    }
+    if (metaEl) {
+      metaEl.textContent = data.isExam
+        ? `${data.distanceLabel} · ${data.seriesLabel} · Meta ${data.passPct}%`
+        : `${data.targetLabel} · Cronômetro livre`;
+    }
+    if (btnOpenBriefing) {
+      const busy = analyticsState.roundState === 'running' || analyticsState.roundState === 'preparing';
+      btnOpenBriefing.disabled = busy || !!analyticsState.exam.disqualified;
+      btnOpenBriefing.textContent = analyticsState.exam.seriesPausedForPane
+        ? 'Retomar Série'
+        : 'Iniciar Simulado';
     }
   }
 
@@ -1961,7 +2109,7 @@
       exam.overtimeStartMs = now;
       exam.postTimeWindowOpen = true;
       exam.remainingSeconds = 0;
-      playShotTimerBeep(950, 450);
+      playOvertimeWhistle();
       clearExamTimers();
       const windowMs = Math.round((exam.postTimeWindowSec || POST_TIME_CAPTURE_WINDOW_SEC) * 1000);
       if (typeof setTimeout === 'function') {
@@ -1978,6 +2126,7 @@
   function stopCurrentSeriesOnly() {
     clearFourColorsTimers();
     clearExamTimers();
+    clearStartOverlayTimers();
     if (analyticsState.prepareTimerId) {
       clearTimeout(analyticsState.prepareTimerId);
       analyticsState.prepareTimerId = null;
@@ -1987,10 +2136,20 @@
       analyticsState.chronoRafId = null;
     }
     if (analyticsState.roundState === 'running') {
-      playShotTimerBeep(1200, 140);
+      playStopTimerSound();
     }
     analyticsState.exam.seriesTimerActive = false;
     analyticsState.roundState = 'stopped';
+    const stage = getCurrentExamStage();
+    if (stage && !analyticsState.exam.stageResults[stage.id] && analyticsState.exam.seriesIndex < stage.seriesCount) {
+      setStartOverlayPhase('series_pause', {
+        kicker: `SÉRIE ${analyticsState.exam.seriesIndex}/${stage.seriesCount} CONCLUÍDA`,
+        main: 'PRÓXIMA SÉRIE',
+        sub: 'Toque em START para iniciar a próxima série.'
+      });
+    } else {
+      setStartOverlayPhase('idle');
+    }
     scheduleRoundKpisUpdate();
     updateAllCharts();
   }
@@ -2024,6 +2183,11 @@
         } else {
           fc.phase = 'between_series';
           fc.lockedInput = true;
+          setStartOverlayPhase('series_pause', {
+            kicker: `SÉRIE ${nextIdx + 1}/6`,
+            main: 'PRÓXIMA SÉRIE',
+            sub: 'Aguarde o comando das próximas cores...'
+          });
           updateFourColorsBannerUI();
           const tId = setTimeout(() => {
             if (fc.active) startFourColorsSeries(nextIdx);
@@ -2202,6 +2366,7 @@
     const resolvedId = EXAM_MODES[modeId] ? modeId : 'TREINO_LIVRE';
     clearFourColorsTimers();
     clearExamTimers();
+    clearStartOverlayTimers();
     if (analyticsState.prepareTimerId) {
       clearTimeout(analyticsState.prepareTimerId);
       analyticsState.prepareTimerId = null;
@@ -2210,6 +2375,7 @@
       cancelAnimationFrame(analyticsState.chronoRafId);
       analyticsState.chronoRafId = null;
     }
+    setStartOverlayPhase('idle');
 
     const exam = analyticsState.exam;
     exam.mode = resolvedId;
@@ -2342,6 +2508,323 @@
     return selectExamStage(nextIdx, options);
   }
 
+  function getStageBriefingData(modeIdOverride, stageIdxOrIdOverride) {
+    const exam = analyticsState.exam;
+    const resolvedModeId = modeIdOverride && EXAM_MODES[modeIdOverride]
+      ? modeIdOverride
+      : (EXAM_MODES[exam.mode] ? exam.mode : 'TREINO_LIVRE');
+    const modeDef = EXAM_MODES[resolvedModeId] || EXAM_MODES.TREINO_LIVRE;
+    const targetLocked = checkTargetLocked();
+
+    if (!modeDef.isExam || !Array.isArray(modeDef.stages) || modeDef.stages.length === 0) {
+      const profile = getActiveProfile();
+      const freeBriefing = modeDef.briefing || {};
+      const isCores = profile === 'CORES_360';
+      return {
+        modeId: modeDef.id,
+        modeLabel: modeDef.label,
+        modeShortLabel: modeDef.shortLabel,
+        isExam: false,
+        stageId: null,
+        stageIndex: 0,
+        stageLabel: modeDef.label,
+        stageShortLabel: modeDef.shortLabel,
+        profile,
+        targetLabel: getProfileLabel(profile),
+        distanceM: null,
+        distanceLabel: 'Livre',
+        totalShots: isCores ? 24 : null,
+        seriesCount: isCores ? 6 : null,
+        shotsPerSeries: isCores ? 4 : null,
+        parTimeSec: null,
+        splitMode: null,
+        supportsSplitToggle: false,
+        seriesLabel: isCores ? '6 séries x 4 tiros (2 por cor)' : 'Disparos livres',
+        timeLimitLabel: 'Cronômetro livre',
+        maxPoints: null,
+        passPoints: null,
+        passPct: EXAM_PASS_THRESHOLD_PCT,
+        minGoalLabel: `>= ${EXAM_PASS_THRESHOLD_PCT}% (referência)`,
+        reference: freeBriefing.reference || 'Treino Livre de Precisão',
+        readyPosition: freeBriefing.readyPosition || 'Posição de retenção ou pronto, dedo fora do gatilho até o sinal sonoro.',
+        executionSummary: isCores
+          ? '6 séries de 4 disparos (2 em cada cor anunciada), sem limite fixo de tempo.'
+          : 'Disparos livres no perfil de alvo ativo para treino de precisão e cadência.',
+        scoringRule: freeBriefing.scoringRule || 'Pontuação conforme o perfil de alvo selecionado.',
+        penalties: Array.isArray(freeBriefing.penalties) ? freeBriefing.penalties.slice() : [],
+        triggerGuidance: freeBriefing.triggerGuidance || CARTILHA_TRIGGER_GUIDANCE,
+        malfunctionGuidance: freeBriefing.malfunctionGuidance || '',
+        safetyReminders: Array.isArray(freeBriefing.safetyReminders) ? freeBriefing.safetyReminders.slice() : CARTILHA_SAFETY_REMINDERS.slice(),
+        colorblindMode: !!exam.colorblindMode,
+        targetLocked,
+        roundState: analyticsState.roundState
+      };
+    }
+
+    let stageIdx = resolvedModeId === exam.mode ? (exam.stageIndex || 0) : 0;
+    if (typeof stageIdxOrIdOverride === 'number' && stageIdxOrIdOverride >= 0 && stageIdxOrIdOverride < modeDef.stages.length) {
+      stageIdx = stageIdxOrIdOverride;
+    } else if (typeof stageIdxOrIdOverride === 'string') {
+      const found = modeDef.stages.findIndex(s => s.id === stageIdxOrIdOverride);
+      if (found >= 0) stageIdx = found;
+    }
+    stageIdx = Math.max(0, Math.min(modeDef.stages.length - 1, stageIdx));
+
+    const stage = getResolvedStageConfig(modeDef.stages[stageIdx]);
+    const stBriefing = stage.briefing || {};
+    const seriesLabel = stage.supportsSplitToggle
+      ? `${stage.seriesCount}x${stage.shotsPerSeries} tiros (${stage.parTimeSec}s/série)`
+      : `${stage.seriesCount} séries x ${stage.shotsPerSeries} tiros (2 por cor)`;
+    const executionSummary = stage.supportsSplitToggle
+      ? `${stage.totalShots} disparos a ${stage.distanceM} m (${seriesLabel}).`
+      : `${stage.totalShots} disparos a ${stage.distanceM} m em ${stage.seriesCount} séries de ${stage.shotsPerSeries} tiros (2 por cor anunciada), até ${stage.parTimeSec}s/série.`;
+
+    return {
+      modeId: modeDef.id,
+      modeLabel: modeDef.label,
+      modeShortLabel: modeDef.shortLabel,
+      isExam: true,
+      stageId: stage.id,
+      stageIndex: stageIdx,
+      stageLabel: stage.label,
+      stageShortLabel: stage.shortLabel,
+      profile: stage.profile,
+      targetLabel: stBriefing.targetLabel || getProfileLabel(stage.profile),
+      distanceM: stage.distanceM,
+      distanceLabel: `${stage.distanceM} m`,
+      totalShots: stage.totalShots,
+      seriesCount: stage.seriesCount,
+      shotsPerSeries: stage.shotsPerSeries,
+      parTimeSec: stage.parTimeSec,
+      splitMode: stage.splitMode,
+      supportsSplitToggle: !!stage.supportsSplitToggle,
+      seriesLabel,
+      timeLimitLabel: `${stage.parTimeSec}s / série`,
+      maxPoints: stage.maxPoints,
+      passPoints: stage.passPoints,
+      passPct: stage.passPct,
+      minGoalLabel: `>= ${stage.passPct}% (${stage.passPoints}/${stage.maxPoints} pts)`,
+      reference: stBriefing.reference || 'Cartilha SAT/ANP · Treino Prático de Porte',
+      readyPosition: stBriefing.readyPosition || 'Posição de retenção, dedo fora do gatilho até o sinal sonoro.',
+      executionSummary,
+      scoringRule: stBriefing.scoringRule || '',
+      penalties: Array.isArray(stBriefing.penalties) ? stBriefing.penalties.slice() : [],
+      triggerGuidance: stBriefing.triggerGuidance || CARTILHA_TRIGGER_GUIDANCE,
+      malfunctionGuidance: stBriefing.malfunctionGuidance || '',
+      safetyReminders: Array.isArray(stBriefing.safetyReminders) ? stBriefing.safetyReminders.slice() : CARTILHA_SAFETY_REMINDERS.slice(),
+      colorblindMode: !!exam.colorblindMode,
+      targetLocked,
+      roundState: analyticsState.roundState
+    };
+  }
+
+  function clearStartOverlayTimers() {
+    const br = analyticsState.briefing;
+    if (br.countdownTimerId) {
+      if (typeof clearTimeout === 'function') clearTimeout(br.countdownTimerId);
+      br.countdownTimerId = null;
+    }
+    if (br.goOverlayTimerId) {
+      if (typeof clearTimeout === 'function') clearTimeout(br.goOverlayTimerId);
+      br.goOverlayTimerId = null;
+    }
+  }
+
+  function setStartOverlayPhase(phase, opts = {}) {
+    const br = analyticsState.briefing;
+    const nextPhase = phase || 'idle';
+    if (nextPhase !== 'go' && br.goOverlayTimerId) {
+      if (typeof clearTimeout === 'function') clearTimeout(br.goOverlayTimerId);
+      br.goOverlayTimerId = null;
+    }
+    br.overlayPhase = nextPhase;
+    br.countdownValue = nextPhase === 'countdown' && typeof opts.value === 'number'
+      ? opts.value
+      : 0;
+
+    if (typeof document !== 'undefined') {
+      const overlayEl = document.getElementById('exam-start-overlay');
+      if (overlayEl) {
+        overlayEl.classList.remove('phase-stabilizing', 'phase-countdown', 'phase-go', 'phase-series-pause');
+        if (nextPhase === 'idle') {
+          overlayEl.hidden = true;
+        } else {
+          overlayEl.hidden = false;
+          const kickerEl = document.getElementById('exam-overlay-kicker');
+          const mainEl = document.getElementById('exam-overlay-main');
+          const subEl = document.getElementById('exam-overlay-sub');
+
+          if (nextPhase === 'stabilizing') {
+            overlayEl.classList.add('phase-stabilizing');
+            if (kickerEl) kickerEl.textContent = opts.kicker || 'ESTABILIZANDO';
+            if (mainEl) mainEl.textContent = opts.main || 'AGUARDE';
+            if (subEl) subEl.textContent = opts.sub || 'Movimento detectado. Mantenha o aparelho imóvel para iniciar.';
+          } else if (nextPhase === 'countdown') {
+            overlayEl.classList.add('phase-countdown');
+            if (kickerEl) kickerEl.textContent = opts.kicker || 'POSIÇÃO DE RETENÇÃO';
+            if (mainEl) mainEl.textContent = opts.value !== undefined && opts.value !== null ? String(opts.value) : '3';
+            if (subEl) subEl.textContent = opts.sub || 'Dedo fora do gatilho até o sinal sonoro';
+          } else if (nextPhase === 'go') {
+            overlayEl.classList.add('phase-go');
+            if (kickerEl) kickerEl.textContent = opts.kicker || 'SINAL SONORO';
+            if (mainEl) mainEl.textContent = opts.main || 'PISTA LIBERADA · ATIRE!';
+            if (subEl) subEl.textContent = opts.sub || 'Execute os disparos dentro do limite da série';
+          } else if (nextPhase === 'series_pause') {
+            overlayEl.classList.add('phase-series-pause');
+            if (kickerEl) kickerEl.textContent = opts.kicker || 'INTERVALO DE SÉRIE';
+            if (mainEl) mainEl.textContent = opts.main || 'PRÓXIMA SÉRIE';
+            if (subEl) subEl.textContent = opts.sub || 'Toque em START para iniciar a próxima série.';
+          }
+        }
+      }
+    }
+
+    if (nextPhase === 'go' && typeof setTimeout === 'function') {
+      const holdMs = Math.max(200, Number(opts.durationMs) || 700);
+      br.goOverlayTimerId = setTimeout(() => {
+        br.goOverlayTimerId = null;
+        if (analyticsState.briefing.overlayPhase === 'go') {
+          setStartOverlayPhase('idle');
+        }
+      }, holdMs);
+    }
+
+    if (typeof analyticsState.callbacks.onStartOverlayPhaseChange === 'function') {
+      analyticsState.callbacks.onStartOverlayPhaseChange(nextPhase, opts);
+    }
+    return nextPhase;
+  }
+
+  function renderExamBriefingModal(data) {
+    if (typeof document === 'undefined' || !data) return;
+    const modalEl = document.getElementById('exam-briefing-modal');
+    if (!modalEl) return;
+
+    const setTxt = (id, text) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    };
+    const fillList = (id, items, emptyFallback) => {
+      const ul = document.getElementById(id);
+      if (!ul) return;
+      ul.innerHTML = '';
+      const list = Array.isArray(items) && items.length > 0 ? items : (emptyFallback ? [emptyFallback] : []);
+      list.forEach((msg) => {
+        if (typeof document.createElement === 'function') {
+          const li = document.createElement('li');
+          li.textContent = String(msg);
+          ul.appendChild(li);
+        }
+      });
+    };
+
+    setTxt('exam-briefing-title', data.isExam ? `${data.modeLabel} · ${data.stageLabel}` : data.modeLabel);
+    setTxt('exam-briefing-subtitle', data.reference || 'Treino prático baseado na Cartilha SAT/ANP');
+
+    const switcher = document.getElementById('briefing-mode-switcher');
+    if (switcher && typeof switcher.querySelectorAll === 'function') {
+      switcher.querySelectorAll('[data-briefing-mode]').forEach((btn) => {
+        const isCurrent = btn.getAttribute('data-briefing-mode') === data.modeId;
+        btn.classList.toggle('is-active', isCurrent);
+        if (typeof btn.setAttribute === 'function') {
+          btn.setAttribute('aria-pressed', String(isCurrent));
+        }
+      });
+    }
+
+    setTxt('briefing-stat-distance', data.distanceLabel || 'Livre');
+    setTxt('briefing-stat-target', data.targetLabel || '-');
+    setTxt('briefing-stat-shots', data.totalShots ? `${data.totalShots} tiros` : 'Livre');
+    setTxt('briefing-stat-series', data.seriesLabel || '-');
+    setTxt('briefing-stat-time', data.timeLimitLabel || 'Cronômetro livre');
+    setTxt('briefing-stat-time-sub', data.isExam ? 'Início após sinal 3-2-1' : 'Sem tempo limite fixo');
+    setTxt('briefing-stat-goal', data.minGoalLabel || '>= 60%');
+    setTxt('briefing-stat-goal-sub', data.maxPoints ? `Corte: ${data.passPoints} de ${data.maxPoints} pts` : 'Referência técnica');
+
+    setTxt('briefing-ready-text', data.readyPosition || '');
+    setTxt('briefing-execution-text', data.executionSummary || '');
+    setTxt('briefing-scoring-text', data.scoringRule || '');
+    setTxt('briefing-trigger-text', data.triggerGuidance || '');
+    fillList('briefing-penalties-list', data.penalties, 'Sem penalidades automáticas nesta etapa.');
+    setTxt('briefing-malfunction-text', data.malfunctionGuidance || '');
+    fillList('briefing-safety-list', data.safetyReminders, '');
+
+    const readinessEl = document.getElementById('exam-briefing-readiness');
+    const readinessText = document.getElementById('briefing-readiness-text');
+    const btnGoCam = document.getElementById('btn-briefing-go-camera');
+    const btnConfirm = document.getElementById('btn-briefing-confirm-start');
+    const locked = !!data.targetLocked;
+
+    if (readinessEl && readinessEl.classList) {
+      readinessEl.classList.toggle('is-ready', locked);
+      readinessEl.classList.toggle('is-not-ready', !locked);
+    }
+    if (readinessText) {
+      readinessText.textContent = locked
+        ? 'Alvo travado — pista pronta para contagem 3-2-1'
+        : 'Alvo não travado — enquadre os 4 cantos na câmera antes de iniciar.';
+    }
+    if (btnGoCam) {
+      btnGoCam.hidden = locked;
+    }
+    if (btnConfirm) {
+      btnConfirm.disabled = !locked || analyticsState.roundState === 'running' || analyticsState.roundState === 'preparing';
+      btnConfirm.textContent = analyticsState.exam.seriesPausedForPane
+        ? 'Retomar Série (3-2-1)'
+        : 'Confirmar e Iniciar (3-2-1)';
+    }
+  }
+
+  function refreshExamBriefingModal() {
+    if (!analyticsState.briefing.modalOpen) return null;
+    const data = getStageBriefingData(analyticsState.briefing.modeId || analyticsState.exam.mode);
+    renderExamBriefingModal(data);
+    return data;
+  }
+
+  function openExamBriefingModal(options = {}) {
+    const requestedMode = options && options.modeId && EXAM_MODES[options.modeId]
+      ? options.modeId
+      : analyticsState.exam.mode;
+
+    if (options && options.applyMode === true && requestedMode !== analyticsState.exam.mode && analyticsState.roundState !== 'running') {
+      setExamMode(requestedMode);
+    }
+
+    const data = getStageBriefingData(requestedMode, options ? options.stage : undefined);
+    analyticsState.briefing.modalOpen = true;
+    analyticsState.briefing.modeId = data.modeId;
+    analyticsState.briefing.instructionsOnly = Boolean(options && options.instructionsOnly);
+
+    if (typeof document !== 'undefined') {
+      const modalEl = document.getElementById('exam-briefing-modal');
+      if (modalEl) {
+        renderExamBriefingModal(data);
+        modalEl.hidden = false;
+      }
+    }
+
+    if (typeof analyticsState.callbacks.onBriefingModalChange === 'function') {
+      analyticsState.callbacks.onBriefingModalChange(true, data);
+    }
+    return data;
+  }
+
+  function closeExamBriefingModal() {
+    analyticsState.briefing.modalOpen = false;
+    analyticsState.briefing.instructionsOnly = false;
+    if (typeof document !== 'undefined') {
+      const modalEl = document.getElementById('exam-briefing-modal');
+      if (modalEl) {
+        modalEl.hidden = true;
+      }
+    }
+    if (typeof analyticsState.callbacks.onBriefingModalChange === 'function') {
+      analyticsState.callbacks.onBriefingModalChange(false, null);
+    }
+    return true;
+  }
+
   function registerMalfunction(note = 'Incidente de tiro (pane de arma/munição)') {
     if (analyticsState.exam.disqualified) return null;
     const exam = analyticsState.exam;
@@ -2355,6 +2838,7 @@
 
     clearFourColorsTimers();
     clearExamTimers();
+    clearStartOverlayTimers();
     if (analyticsState.prepareTimerId) {
       clearTimeout(analyticsState.prepareTimerId);
       analyticsState.prepareTimerId = null;
@@ -2390,6 +2874,11 @@
     };
     exam.malfunctions.push(entry);
 
+    setStartOverlayPhase('series_pause', {
+      kicker: 'INCIDENTE DE TIRO (PANE)',
+      main: 'PANE PAUSADA',
+      sub: `Mantenha a arma ao alvo. Toque em START para repetir ${missingShots} tiro(s).`
+    });
     updateFourColorsBannerUI();
     updateRoundKpisUI();
     updateAllCharts();
@@ -2399,6 +2888,7 @@
   function eliminateForSafety(reason = 'Infração de segurança / Disparo acidental') {
     clearFourColorsTimers();
     clearExamTimers();
+    clearStartOverlayTimers();
     if (analyticsState.prepareTimerId) {
       clearTimeout(analyticsState.prepareTimerId);
       analyticsState.prepareTimerId = null;
@@ -2407,6 +2897,7 @@
       cancelAnimationFrame(analyticsState.chronoRafId);
       analyticsState.chronoRafId = null;
     }
+    setStartOverlayPhase('idle');
 
     const exam = analyticsState.exam;
     exam.seriesTimerActive = false;
@@ -2456,6 +2947,11 @@
     fc.lockedInput = true;
     analyticsState.exam.seriesTimerActive = false;
     analyticsState.exam.remainingSeconds = analyticsState.exam.parTimeSec;
+    setStartOverlayPhase('countdown', {
+      value: 'CORES',
+      kicker: 'COMANDO DE VOZ',
+      sub: 'Ouça as 2 cores anunciadas antes do sinal'
+    });
     updateFourColorsBannerUI();
     updateRoundKpisUI();
     announceColorPTBR(pair[0]);
@@ -2466,8 +2962,9 @@
       fc.phase = 'shooting';
       fc.lockedInput = false;
       if (analyticsState.exam.parTimeSec > 0) {
-        playShotTimerBeep(1850, 220);
+        playStartTimerSound();
       }
+      setStartOverlayPhase('go');
       beginSeriesCountdown();
       updateFourColorsBannerUI();
       updateRoundKpisUI();
@@ -2563,6 +3060,11 @@
         } else {
           fc.phase = 'between_series';
           fc.lockedInput = true;
+          setStartOverlayPhase('series_pause', {
+            kicker: `SÉRIE ${nextIdx + 1}/6`,
+            main: 'PRÓXIMA SÉRIE',
+            sub: 'Aguarde o comando das próximas cores...'
+          });
           updateFourColorsBannerUI();
           const tId = setTimeout(() => {
             if (fc.active) startFourColorsSeries(nextIdx);
@@ -2667,7 +3169,7 @@
     return false;
   }
 
-  function startOrStopRound() {
+  function startOrStopRound(options = {}) {
     if (analyticsState.exam.disqualified) {
       updateRoundKpisUI();
       return;
@@ -2675,11 +3177,13 @@
 
     if (analyticsState.roundState === 'preparing') {
       clearStabilityWaitTimer();
+      clearStartOverlayTimers();
       if (analyticsState.prepareTimerId) {
         clearTimeout(analyticsState.prepareTimerId);
         analyticsState.prepareTimerId = null;
       }
       analyticsState.roundState = 'idle';
+      setStartOverlayPhase('idle');
       updateRoundKpisUI();
       return;
     }
@@ -2710,6 +3214,7 @@
       return false;
     }
 
+    const useVisualCountdown = Boolean(options && options.visualCountdown);
     const exam = analyticsState.exam;
     const stage = getCurrentExamStage();
     const fc = analyticsState.fourColors;
@@ -2751,7 +3256,8 @@
       const activeProfile = getActiveProfile();
       const deferBeepForFourColors = activeProfile === 'CORES_360' && !fc.skipAudioTimers && !resumingPane;
       if (!deferBeepForFourColors) {
-        playShotTimerBeep(1850, 220);
+        playStartTimerSound();
+        setStartOverlayPhase('go');
       }
       analyticsState.roundState = 'running';
       if (!resumingPane && !continuingStageSeries) {
@@ -2785,29 +3291,71 @@
 
     const scheduleStartCountdown = () => {
       if (analyticsState.roundState !== 'preparing') return;
+      clearStartOverlayTimers();
       if (typeof analyticsState.callbacks.onStabilityWaitChanged === 'function') {
         analyticsState.callbacks.onStabilityWaitChanged(false, 'preparing');
       }
-      const delayMs = 2000 + Math.random() * 1500;
-      analyticsState.prepareTimerId = setTimeout(() => {
-        analyticsState.prepareTimerId = null;
+
+      if (!useVisualCountdown) {
+        setStartOverlayPhase('countdown', {
+          value: 'ATENÇÃO',
+          kicker: 'PREPARAR',
+          sub: 'Aguarde o sinal sonoro de início'
+        });
+        const delayMs = 2000 + Math.random() * 1500;
+        analyticsState.prepareTimerId = setTimeout(() => {
+          analyticsState.prepareTimerId = null;
+          if (analyticsState.roundState !== 'preparing') return;
+          if (!checkDeviceStabilized()) {
+            waitUntilDeviceStabilized();
+            return;
+          }
+          beginEffectiveRound();
+        }, delayMs);
+        return;
+      }
+
+      const runStep = (step) => {
         if (analyticsState.roundState !== 'preparing') return;
         if (!checkDeviceStabilized()) {
           waitUntilDeviceStabilized();
           return;
         }
-        beginEffectiveRound();
-      }, delayMs);
+        setStartOverlayPhase('countdown', { value: step });
+        playCountdownTickSound();
+
+        if (step > 1) {
+          analyticsState.briefing.countdownTimerId = setTimeout(() => {
+            analyticsState.briefing.countdownTimerId = null;
+            runStep(step - 1);
+          }, 900);
+        } else {
+          const finalDelayMs = 600 + Math.random() * 400;
+          analyticsState.prepareTimerId = setTimeout(() => {
+            analyticsState.prepareTimerId = null;
+            if (analyticsState.roundState !== 'preparing') return;
+            if (!checkDeviceStabilized()) {
+              waitUntilDeviceStabilized();
+              return;
+            }
+            beginEffectiveRound();
+          }, finalDelayMs);
+        }
+      };
+
+      runStep(3);
     };
 
     const waitUntilDeviceStabilized = () => {
       clearStabilityWaitTimer();
+      clearStartOverlayTimers();
       if (analyticsState.roundState !== 'preparing') return;
       if (checkDeviceStabilized()) {
         scheduleStartCountdown();
         return;
       }
       analyticsState.waitingForStability = true;
+      setStartOverlayPhase('stabilizing');
       updateRoundKpisUI();
       if (typeof analyticsState.callbacks.onStabilityWaitChanged === 'function') {
         analyticsState.callbacks.onStabilityWaitChanged(true, 'preparing');
@@ -2831,6 +3379,7 @@
     clearFourColorsTimers();
     clearExamTimers();
     clearStabilityWaitTimer();
+    clearStartOverlayTimers();
     if (analyticsState.prepareTimerId) {
       clearTimeout(analyticsState.prepareTimerId);
       analyticsState.prepareTimerId = null;
@@ -2842,7 +3391,7 @@
     const wasPreparing = analyticsState.roundState === 'preparing';
     const exam = analyticsState.exam;
     if (analyticsState.roundState === 'running') {
-      playShotTimerBeep(1200, 140);
+      playStopTimerSound();
       const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
       if (exam.seriesTimerActive && exam.seriesStartTimeMs > 0) {
         exam.seriesElapsedAccumSec += Math.max(0, (now - exam.seriesStartTimeMs) / 1000);
@@ -2854,6 +3403,7 @@
     exam.seriesTimerActive = false;
     exam.postTimeWindowOpen = false;
     analyticsState.roundState = wasPreparing ? 'idle' : 'stopped';
+    setStartOverlayPhase('idle');
     resetFourColorsState(!wasPreparing);
 
     if (getCurrentExamStage() && analyticsState.currentShots.length > 0) {
@@ -3065,6 +3615,7 @@
 
   function archiveAndPrepareNextRound(clearCanvasViaCallback = true) {
     clearExamTimers();
+    clearStartOverlayTimers();
     if (analyticsState.chronoRafId && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(analyticsState.chronoRafId);
       analyticsState.chronoRafId = null;
@@ -3073,6 +3624,7 @@
       clearTimeout(analyticsState.prepareTimerId);
       analyticsState.prepareTimerId = null;
     }
+    setStartOverlayPhase('idle');
 
     // Mantem previousRound e roundsHistory em RAM durante a sessao ativa (limpos apenas no resetAllRounds)
     if (analyticsState.currentShots.length > 0) {
@@ -3112,6 +3664,7 @@
 
   function resetAllRounds() {
     clearExamTimers();
+    clearStartOverlayTimers();
     if (analyticsState.chronoRafId && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(analyticsState.chronoRafId);
       analyticsState.chronoRafId = null;
@@ -3120,6 +3673,7 @@
       clearTimeout(analyticsState.prepareTimerId);
       analyticsState.prepareTimerId = null;
     }
+    setStartOverlayPhase('idle');
     analyticsState.roundState = 'idle';
     analyticsState.roundNumber = 1;
     analyticsState.elapsedSeconds = 0;
@@ -4139,7 +4693,82 @@
           btnMasterStart.dataset.justDragged = '0';
           return;
         }
-        startOrStopRound();
+        startOrStopRound({ visualCountdown: true });
+      });
+    }
+
+    const btnOpenBriefing = document.getElementById('btn-open-exam-briefing');
+    if (btnOpenBriefing) {
+      btnOpenBriefing.addEventListener('click', () => {
+        const useDefaultExam = analyticsState.exam.mode === 'TREINO_LIVRE' &&
+          analyticsState.roundState !== 'running' &&
+          analyticsState.currentShots.length === 0;
+        openExamBriefingModal(useDefaultExam ? { modeId: 'PORTE_DEFESA', applyMode: true } : {});
+      });
+    }
+
+    const btnExamInstructions = document.getElementById('btn-exam-instructions');
+    if (btnExamInstructions) {
+      btnExamInstructions.addEventListener('click', () => {
+        openExamBriefingModal({ instructionsOnly: true });
+      });
+    }
+
+    const briefingModal = document.getElementById('exam-briefing-modal');
+    const btnBriefingClose = document.getElementById('btn-briefing-close');
+    const btnBriefingCancel = document.getElementById('btn-briefing-cancel');
+    const btnBriefingGoCam = document.getElementById('btn-briefing-go-camera');
+    const btnBriefingConfirm = document.getElementById('btn-briefing-confirm-start');
+    const briefingSwitcher = document.getElementById('briefing-mode-switcher');
+
+    if (btnBriefingClose) btnBriefingClose.addEventListener('click', closeExamBriefingModal);
+    if (btnBriefingCancel) btnBriefingCancel.addEventListener('click', closeExamBriefingModal);
+    if (briefingModal) {
+      briefingModal.addEventListener('click', (e) => {
+        if (e.target === briefingModal) closeExamBriefingModal();
+      });
+    }
+    if (briefingSwitcher) {
+      briefingSwitcher.addEventListener('click', (e) => {
+        const btn = e.target && e.target.closest ? e.target.closest('[data-briefing-mode]') : null;
+        if (!btn) return;
+        const modeId = btn.getAttribute('data-briefing-mode');
+        if (!modeId || !EXAM_MODES[modeId]) return;
+        if (analyticsState.roundState !== 'running' && analyticsState.roundState !== 'preparing') {
+          setExamMode(modeId);
+          analyticsState.briefing.modeId = modeId;
+          if (typeof analyticsState.callbacks.onExamModeChanged === 'function') {
+            analyticsState.callbacks.onExamModeChanged(analyticsState.exam.mode);
+          }
+        }
+        openExamBriefingModal({ modeId });
+      });
+    }
+    if (btnBriefingGoCam) {
+      btnBriefingGoCam.addEventListener('click', () => {
+        closeExamBriefingModal();
+        if (typeof analyticsState.callbacks.onNavigateCamera === 'function') {
+          analyticsState.callbacks.onNavigateCamera();
+        } else if (typeof window !== 'undefined' && typeof window.switchTab === 'function') {
+          window.switchTab('tab-camera');
+        }
+      });
+    }
+    if (btnBriefingConfirm) {
+      btnBriefingConfirm.addEventListener('click', () => {
+        const chosenMode = analyticsState.briefing.modeId;
+        if (chosenMode && EXAM_MODES[chosenMode] && chosenMode !== analyticsState.exam.mode && analyticsState.roundState !== 'running') {
+          setExamMode(chosenMode);
+        }
+        closeExamBriefingModal();
+        startOrStopRound({ visualCountdown: true });
+      });
+    }
+    if (typeof document.addEventListener === 'function') {
+      document.addEventListener('keydown', (e) => {
+        if (e && e.key === 'Escape' && analyticsState.briefing.modalOpen) {
+          closeExamBriefingModal();
+        }
       });
     }
 
@@ -4332,6 +4961,11 @@
     getExamModes: () => EXAM_MODES,
     getExamState: () => analyticsState.exam,
     getCurrentExamStage,
+    getStageBriefingData,
+    openExamBriefingModal,
+    closeExamBriefingModal,
+    refreshExamBriefingModal,
+    setStartOverlayPhase,
     setExamMode,
     setSilhuetaSplitMode,
     setColorblindMode,
@@ -4344,6 +4978,10 @@
     checkParTimeExpiration,
     closePostTimeWindow,
     updateFourColorsBannerUI,
+    playStartTimerSound,
+    playCountdownTickSound,
+    playOvertimeWhistle,
+    playStopTimerSound,
     startOrStopRound,
     toggleStart: startOrStopRound,
     atualizarBotaoStart,

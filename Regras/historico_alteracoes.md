@@ -1705,3 +1705,29 @@ Este arquivo registra todas as modificações, criações de módulos e decisõe
 * **Como Testar:**
   - `.venv/bin/python3 edit/tools/gerenciador_projeto.py all`
   - `.venv/bin/pytest test/test_aruco_universal.py test/test_plano26_aruco_autozoom_jspdf.py -v` (`15 passed, 13 subtests passed`).
+
+
+---
+
+## [2026-12-18 11:25] - Plano 27 (Fases 1 a 4): Fluxo Visual de Início de Simulado, Briefing da Cartilha PF e Diferenciação Sonora
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluído
+* **Motivo da Alteração:** Executar as 4 fases do [Plano 27](27_plano_inicio_prova_instrucoes_cartilha_pf.md) para expor o início guiado de simulado e instruções práticas fora de `<details>Opções</details>`, apresentar briefing baseado na Cartilha SAT/ANP (`lib/cartilha-de-armamento-e-tiro.pdf`), exibir overlay visual `3 → 2 → 1 → PISTA LIBERADA · ATIRE!` sobre o alvo e diferenciar os perfis sonoros de `START`, contagem regressiva, fim de tempo e detecção de disparo.
+* **Modificações Realizadas:**
+  1. **Motor de Regras, Metadados da Cartilha e Áudio Diferenciado (`edit/src/ballistics_echarts.js`, `edit/src/app.js`):**
+     - Adicionados metadados práticos de treinamento (`createSilhuetaExamStage`, `createCoresExamStage`, `CARTILHA_SAFETY_REMINDERS`, `CARTILHA_TRIGGER_GUIDANCE`) em `EXAM_MODES` (`silhueta_5m`, `silhueta_7m`, `cores_7m` e `TREINO_LIVRE`) com linguagem direta de treino (`Atirador`, sem termos burocráticos).
+     - Adicionado `analyticsState.briefing` e exportadas `getStageBriefingData`, `openExamBriefingModal`, `closeExamBriefingModal`, `refreshExamBriefingModal` e `setStartOverlayPhase`, mantendo `TargetAnalytics.startOrStopRound()` programático compatível com os testes existentes.
+     - Implementados perfis sonoros distintos via Web Audio API: `playStartTimerSound()` (`square` `2400 Hz` com filtro lowpass `3200 Hz`, `320 ms`), `playCountdownTickSound()` (`triangle` `660 Hz`, `80 ms`), `playOvertimeWhistle()` (`sawtooth` `950 Hz` com filtro lowpass `2200 Hz`, `450 ms`) e `playStopTimerSound()` (`triangle` `780 → 520 Hz`, `140 ms`); atualizado `playHitBeep()` em `edit/src/app.js` para `sine` `1050 Hz` (`50 ms`) em impacto válido e `triangle` `420 Hz` (`90 ms`) em erro/fora do alvo.
+  2. **Interface de Simulado, Modal de Briefing e Overlay sobre o Alvo (`edit/src/index.html`, `edit/src/ballistics_echarts.js`, `edit/src/app.js`):**
+     - Adicionada barra `#exam-action-bar` fora de `<details id="target-options-details">` com `#btn-open-exam-briefing` e `#btn-exam-instructions`.
+     - Adicionado modal `#exam-briefing-modal` com seletor rápido entre `Porte · Defesa Pessoal`, `Porte · Funcional Condicionado` e `Treino Livre`, 4 cartões técnicos, orientações da etapa, `<details id="exam-briefing-safety">`, indicador de prontidão (`Alvo travado` / `"Ir para Câmera"`) e botão `#btn-briefing-confirm-start`.
+     - Adicionado overlay `#exam-start-overlay` (`pointer-events: none`) sobre o alvo nos estados `'stabilizing'`, `'countdown'` (`3 → 2 → 1`), `'go'` (`"PISTA LIBERADA · ATIRE!"` por `700 ms`) e `'series_pause'`.
+  3. **Estilos Nickelfox Dark/Light Mode e Responsividade (`edit/src/style.css`):**
+     - Adicionados estilos de `.exam-action-bar`, `.exam-briefing-*` e `.exam-start-overlay` (`.phase-stabilizing`, `.phase-countdown`, `.phase-go`, `.phase-series-pause`), suporte a `body:not(.dark-mode)` / `body.light-mode` e responsividade para `<= 480px` e `pointer: coarse`, em conformidade com `Regras/06_regras_de_visual.md`.
+  4. **Testes Automatizados e Empacotamento Offline (`test/test_frontend_diagnostics.py`, `backup/src/`, `data/`, `android_app/www/`):**
+     - Adicionado `test_plano27_inicio_simulado_briefing_e_audio_diferenciado` validando HTML fora de `<details>`, regras CSS, `getStageBriefingData()`, fluxo do modal, overlay `3 → 2 → 1 → ATIRE!` e diferenciação sonora `START` vs. `playHitBeep`.
+     - Executado `.venv/bin/python3 edit/tools/gerenciador_projeto.py all`: sincronizados 17 arquivos em `backup/src/` e `android_app/www/` e comprimidos em `data/*.gz` (`959,920 B`) e `data/*.br` (`706,971 B`).
+* **Como Testar:**
+  - `.venv/bin/pytest test/test_frontend_diagnostics.py -k test_plano27_inicio_simulado_briefing_e_audio_diferenciado -v` (`1 passed`)
+  - `.venv/bin/pytest test/test_frontend_diagnostics.py test/test_plano26_aruco_autozoom_jspdf.py test/test_backend_and_cadence.py -q` (`91 passed, 4 failed` — apenas as 4 falhas pré-existentes dos IDs órfãos de IMU `slider-imu-gyro`, `imu-gyro-val`, `slider-imu-orient`, `imu-orient-val`).

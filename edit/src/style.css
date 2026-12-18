@@ -3438,3 +3438,432 @@ body:not(.is-target-locked) .master-start-btn.state-start {
   color: var(--text-muted);
   border: 2px dashed var(--border-strong);
 }
+
+/* ==================== PLANO 27 — FASE 3: BARRA DE AÇÃO, BRIEFING & OVERLAY ==================== */
+.exam-action-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 10px;
+  flex-wrap: wrap;
+  padding: 9px 11px;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-control);
+}
+
+.exam-action-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.exam-action-mode {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-strong);
+  line-height: 1.25;
+}
+
+.exam-action-meta {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.exam-action-buttons {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* Modal de Briefing e Instruções (Cartilha SAT/ANP) */
+.exam-briefing-backdrop {
+  z-index: 960;
+}
+
+.exam-briefing-card {
+  max-width: 620px;
+  gap: 12px;
+}
+
+.exam-briefing-mode-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.exam-briefing-mode-btn {
+  appearance: none;
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-surface);
+  color: var(--text-main);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  cursor: pointer;
+}
+
+.exam-briefing-mode-btn:hover {
+  background-color: var(--btn-secondary-hover);
+  border-color: var(--border-strong);
+}
+
+.exam-briefing-mode-btn.is-active {
+  background-color: var(--accent-mint-soft);
+  border-color: var(--accent-cta);
+  color: var(--accent-cta);
+}
+
+.exam-briefing-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.exam-briefing-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 11px;
+  background-color: var(--bg-well);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  min-width: 0;
+}
+
+.exam-briefing-stat-val {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-strong);
+  line-height: 1.2;
+}
+
+.exam-briefing-stat-sub {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  line-height: 1.3;
+}
+
+.exam-briefing-instructions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background-color: var(--bg-well);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+}
+
+.exam-briefing-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.exam-briefing-row + .exam-briefing-row {
+  padding-top: 8px;
+  border-top: 1px solid var(--table-divider);
+}
+
+.exam-briefing-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--accent-cta);
+}
+
+.exam-briefing-text {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-main);
+  line-height: 1.4;
+}
+
+.exam-briefing-list {
+  margin-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-main);
+  line-height: 1.35;
+}
+
+.exam-briefing-safety {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-control);
+  padding: 8px 11px;
+}
+
+.exam-briefing-safety-summary {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-strong);
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.exam-briefing-safety-summary::-webkit-details-marker {
+  display: none;
+}
+
+.exam-briefing-safety-summary::after {
+  content: '+';
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--accent-cta);
+}
+
+.exam-briefing-safety[open] > .exam-briefing-safety-summary::after {
+  content: '-';
+}
+
+.exam-briefing-safety[open] .exam-briefing-list {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--table-divider);
+}
+
+.exam-briefing-readiness {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 9px 11px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-surface);
+}
+
+.exam-briefing-readiness.is-ready {
+  background-color: var(--accent-green-soft);
+  border-color: var(--accent-green-border);
+}
+
+.exam-briefing-readiness.is-not-ready {
+  background-color: var(--accent-amber-soft);
+  border-color: var(--accent-amber-border);
+}
+
+.exam-briefing-readiness-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 4px;
+  background-color: var(--text-muted);
+}
+
+.exam-briefing-readiness.is-ready .exam-briefing-readiness-dot {
+  background-color: var(--accent-green);
+}
+
+.exam-briefing-readiness.is-not-ready .exam-briefing-readiness-dot {
+  background-color: var(--accent-amber);
+}
+
+.exam-briefing-readiness-text {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-strong);
+  flex: 1 1 160px;
+}
+
+.exam-briefing-actions {
+  border-top: 1px solid var(--table-divider);
+  padding-top: 10px;
+}
+
+/* Overlay Visual sobre o Alvo (3 -> 2 -> 1 -> PISTA LIBERADA) */
+.exam-start-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  pointer-events: none;
+  background-color: rgba(23, 24, 33, 0.56);
+}
+
+.exam-start-overlay[hidden] {
+  display: none;
+}
+
+.exam-start-overlay-card {
+  width: 100%;
+  max-width: 340px;
+  padding: 16px 18px;
+  border-radius: var(--radius-card);
+  background-color: var(--bg-card);
+  border: 2px solid var(--border-strong);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  box-shadow: none;
+}
+
+.exam-start-overlay-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.exam-start-overlay-main {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(28px, 6vw, 44px);
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--text-strong);
+}
+
+.exam-start-overlay-sub {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-main);
+  line-height: 1.35;
+}
+
+.exam-start-overlay.phase-stabilizing .exam-start-overlay-card,
+.exam-start-overlay.phase-series-pause .exam-start-overlay-card {
+  border-color: var(--accent-amber);
+}
+
+.exam-start-overlay.phase-stabilizing .exam-start-overlay-kicker,
+.exam-start-overlay.phase-stabilizing .exam-start-overlay-main,
+.exam-start-overlay.phase-series-pause .exam-start-overlay-kicker,
+.exam-start-overlay.phase-series-pause .exam-start-overlay-main {
+  color: var(--accent-amber);
+}
+
+.exam-start-overlay.phase-countdown .exam-start-overlay-card {
+  border-color: var(--accent-cyan);
+}
+
+.exam-start-overlay.phase-countdown .exam-start-overlay-kicker {
+  color: var(--accent-cyan);
+}
+
+.exam-start-overlay.phase-countdown .exam-start-overlay-main {
+  font-size: clamp(36px, 8vw, 56px);
+  color: var(--text-strong);
+}
+
+.exam-start-overlay.phase-go {
+  background-color: rgba(21, 128, 61, 0.24);
+}
+
+.exam-start-overlay.phase-go .exam-start-overlay-card {
+  border-color: var(--accent-green);
+}
+
+.exam-start-overlay.phase-go .exam-start-overlay-kicker,
+.exam-start-overlay.phase-go .exam-start-overlay-main {
+  color: var(--accent-green);
+}
+
+.exam-start-overlay.phase-go .exam-start-overlay-main {
+  font-size: clamp(18px, 4.2vw, 24px);
+}
+
+.exam-start-overlay.phase-series-pause .exam-start-overlay-main {
+  font-size: clamp(18px, 4vw, 24px);
+}
+
+/* Tema Claro Nickelfox (suporte a body:not(.dark-mode) e body.light-mode) */
+body:not(.dark-mode) .exam-briefing-backdrop,
+body.light-mode .exam-briefing-backdrop {
+  background-color: rgba(23, 24, 33, 0.42);
+}
+
+body:not(.dark-mode) .exam-start-overlay,
+body.light-mode .exam-start-overlay {
+  background-color: rgba(244, 245, 249, 0.64);
+}
+
+body:not(.dark-mode) .exam-start-overlay.phase-go,
+body.light-mode .exam-start-overlay.phase-go {
+  background-color: rgba(21, 128, 61, 0.16);
+}
+
+body:not(.dark-mode) .exam-briefing-mode-btn.is-active,
+body.light-mode .exam-briefing-mode-btn.is-active {
+  background-color: var(--accent-mint-soft);
+  border-color: var(--accent-cta);
+  color: var(--accent-cta);
+}
+
+@media (max-width: 480px) {
+  .exam-action-bar {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 8px 10px;
+  }
+
+  .exam-action-buttons {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  .exam-briefing-card {
+    padding: 14px;
+    gap: 10px;
+  }
+
+  .exam-briefing-mode-row {
+    grid-template-columns: 1fr;
+  }
+
+  .exam-briefing-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .exam-briefing-actions {
+    flex-direction: column-reverse;
+  }
+
+  .exam-briefing-actions .btn {
+    width: 100%;
+  }
+
+  .exam-start-overlay-card {
+    padding: 12px 14px;
+  }
+}
+
+@media (pointer: coarse) {
+  .exam-briefing-mode-btn,
+  #btn-open-exam-briefing,
+  #btn-exam-instructions,
+  #btn-briefing-confirm-start,
+  #btn-briefing-go-camera {
+    min-height: 44px;
+  }
+}

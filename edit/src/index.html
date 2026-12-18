@@ -217,6 +217,22 @@
                 </div>
               </details>
 
+              <!-- Barra de Ação Visível para Simulado & Instruções (fora de <details> Opções) -->
+              <div class="exam-action-bar" id="exam-action-bar">
+                <div class="exam-action-summary">
+                  <span class="exam-action-mode" id="exam-action-mode-label">Treino Livre</span>
+                  <span class="exam-action-meta" id="exam-action-meta">Alvo automático · Cronômetro livre</span>
+                </div>
+                <div class="exam-action-buttons">
+                  <button id="btn-open-exam-briefing" type="button" class="btn btn-primary-action btn-compact">
+                    Iniciar Simulado
+                  </button>
+                  <button id="btn-exam-instructions" type="button" class="btn btn-secondary-action btn-compact">
+                    Instruções
+                  </button>
+                </div>
+              </div>
+
               <!-- Barra de Progresso de Etapas da Prova (visível em PORTE_DEFESA / PORTE_FUNCIONAL) -->
               <div class="exam-stage-bar" id="exam-stage-bar" hidden></div>
 
@@ -316,6 +332,13 @@
           <!-- Canvas do Alvo Retificado -->
           <div class="target-canvas-box">
             <canvas id="calibrated-canvas" width="600" height="800"></canvas>
+            <div class="exam-start-overlay" id="exam-start-overlay" aria-live="polite" hidden style="pointer-events: none;">
+              <div class="exam-start-overlay-card">
+                <span class="exam-start-overlay-kicker" id="exam-overlay-kicker">PREPARAR</span>
+                <div class="exam-start-overlay-main" id="exam-overlay-main">3</div>
+                <p class="exam-start-overlay-sub" id="exam-overlay-sub">Posição de retenção · dedo fora do gatilho</p>
+              </div>
+            </div>
             <div class="empty-state-panel target-empty-state" id="target-empty-state">
               <div class="empty-state-icon" aria-hidden="true">
                 <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
@@ -801,6 +824,92 @@
             <button id="btn-plotter-export-csv" type="button" class="btn btn-secondary-action btn-compact">Exportar CSV</button>
             <button id="btn-plotter-export-json" type="button" class="btn btn-primary-action btn-compact">Exportar JSON</button>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal de Briefing e Instruções de Treino (Cartilha SAT/ANP) -->
+    <div class="pdf-modal-backdrop exam-briefing-backdrop" id="exam-briefing-modal" role="dialog" aria-modal="true" aria-labelledby="exam-briefing-title" hidden>
+      <div class="pdf-modal-card exam-briefing-card">
+        <div class="pdf-modal-header exam-briefing-header">
+          <div>
+            <h3 class="card-title" id="exam-briefing-title">Briefing de Simulado · Porte</h3>
+            <p class="card-subtitle" id="exam-briefing-subtitle">Referência prática da Cartilha SAT/ANP (treinamento)</p>
+          </div>
+          <button id="btn-briefing-close" type="button" class="btn btn-secondary-action btn-compact">Fechar</button>
+        </div>
+
+        <div class="exam-briefing-mode-row" id="briefing-mode-switcher" role="group" aria-label="Modalidade do Simulado">
+          <button type="button" class="exam-briefing-mode-btn" id="btn-briefing-mode-defesa" data-briefing-mode="PORTE_DEFESA">
+            Porte · Defesa Pessoal
+          </button>
+          <button type="button" class="exam-briefing-mode-btn" id="btn-briefing-mode-funcional" data-briefing-mode="PORTE_FUNCIONAL">
+            Porte · Funcional Condicionado
+          </button>
+          <button type="button" class="exam-briefing-mode-btn" id="btn-briefing-mode-livre" data-briefing-mode="TREINO_LIVRE">
+            Treino Livre
+          </button>
+        </div>
+
+        <div class="exam-briefing-grid" id="exam-briefing-grid">
+          <div class="exam-briefing-stat">
+            <span class="label-small">Distância &amp; Alvo</span>
+            <strong class="exam-briefing-stat-val" id="briefing-stat-distance">5 m</strong>
+            <span class="exam-briefing-stat-sub" id="briefing-stat-target">Silhueta SAT/ANP</span>
+          </div>
+          <div class="exam-briefing-stat">
+            <span class="label-small">Tiros &amp; Séries</span>
+            <strong class="exam-briefing-stat-val" id="briefing-stat-shots">10 tiros</strong>
+            <span class="exam-briefing-stat-sub" id="briefing-stat-series">2x5 tiros (20s/série)</span>
+          </div>
+          <div class="exam-briefing-stat">
+            <span class="label-small">Tempo Limite</span>
+            <strong class="exam-briefing-stat-val" id="briefing-stat-time">20s / série</strong>
+            <span class="exam-briefing-stat-sub" id="briefing-stat-time-sub">Início após sinal 3-2-1</span>
+          </div>
+          <div class="exam-briefing-stat">
+            <span class="label-small">Meta Mínima</span>
+            <strong class="exam-briefing-stat-val" id="briefing-stat-goal">&gt;= 60%</strong>
+            <span class="exam-briefing-stat-sub" id="briefing-stat-goal-sub">30 / 50 pontos</span>
+          </div>
+        </div>
+
+        <div class="exam-briefing-instructions" id="exam-briefing-instructions">
+          <div class="exam-briefing-row">
+            <span class="exam-briefing-label">Posição &amp; Execução</span>
+            <p class="exam-briefing-text" id="briefing-ready-text"></p>
+            <p class="exam-briefing-text" id="briefing-execution-text"></p>
+          </div>
+          <div class="exam-briefing-row">
+            <span class="exam-briefing-label">Pontuação &amp; Acionamento</span>
+            <p class="exam-briefing-text" id="briefing-scoring-text"></p>
+            <p class="exam-briefing-text" id="briefing-trigger-text"></p>
+          </div>
+          <div class="exam-briefing-row" id="briefing-penalties-wrap">
+            <span class="exam-briefing-label">Penalidades &amp; Conduta em Pane</span>
+            <ul class="exam-briefing-list" id="briefing-penalties-list"></ul>
+            <p class="exam-briefing-text" id="briefing-malfunction-text"></p>
+          </div>
+        </div>
+
+        <details class="exam-briefing-safety" id="exam-briefing-safety">
+          <summary class="exam-briefing-safety-summary">Lembretes de Segurança e Conduta (Cartilha SAT/ANP)</summary>
+          <ul class="exam-briefing-list" id="briefing-safety-list"></ul>
+        </details>
+
+        <div class="exam-briefing-readiness" id="exam-briefing-readiness">
+          <span class="exam-briefing-readiness-dot" aria-hidden="true"></span>
+          <span class="exam-briefing-readiness-text" id="briefing-readiness-text">Verificando alvo...</span>
+          <button id="btn-briefing-go-camera" type="button" class="btn btn-secondary-action btn-compact" hidden>
+            Ir para Câmera
+          </button>
+        </div>
+
+        <div class="pdf-modal-actions exam-briefing-actions">
+          <button id="btn-briefing-cancel" type="button" class="btn btn-secondary-action">Fechar</button>
+          <button id="btn-briefing-confirm-start" type="button" class="btn btn-primary-action">
+            Confirmar e Iniciar (3-2-1)
+          </button>
         </div>
       </div>
     </div>

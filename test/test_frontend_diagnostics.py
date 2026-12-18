@@ -3866,6 +3866,300 @@ class TestFrontendBackendContract(unittest.TestCase):
         self.assertLess(idx_jspdf, idx_report)
         self.assertIn("generateArucoSheetPdf", pdf_js)
 
+    def test_plano27_inicio_simulado_briefing_e_audio_diferenciado(self):
+        """[Plano 27] Valida #exam-action-bar fora de <details>, CSS Nickelfox, briefing Cartilha PF, modal, overlay 3->2->1->ATIRE! e diferenciação sonora."""
+        html = read(INDEX_HTML)
+        css = strip_css_comments(read(STYLE_CSS))
+        app_js = read(APP_JS)
+        ballistics_js = read(BALLISTICS_JS)
+
+        # 1. HTML fora de <details id="target-options-details">
+        details_end = html.index("</details>", html.index('id="target-options-details"'))
+        for req_id in (
+            "exam-action-bar",
+            "btn-open-exam-briefing",
+            "btn-exam-instructions",
+        ):
+            self.assertIn(f'id="{req_id}"', html)
+            self.assertGreater(html.index(f'id="{req_id}"'), details_end, f"{req_id} deve estar fora de <details> Opções")
+
+        for modal_id in (
+            "exam-briefing-modal",
+            "briefing-mode-switcher",
+            "btn-briefing-mode-defesa",
+            "btn-briefing-mode-funcional",
+            "exam-briefing-grid",
+            "exam-briefing-safety",
+            "exam-briefing-readiness",
+            "btn-briefing-go-camera",
+            "btn-briefing-confirm-start",
+            "exam-start-overlay",
+        ):
+            self.assertIn(f'id="{modal_id}"', html)
+        self.assertIn("Porte · Defesa Pessoal", html)
+        self.assertIn("Porte · Funcional Condicionado", html)
+        self.assertEqual(html.count('class="exam-briefing-stat"'), 4)
+        self.assertIn("pointer-events: none", html)
+
+        # 2. Regras CSS Nickelfox (Dark/Light Mode e Responsividade <= 480px)
+        for css_token in (
+            ".exam-action-bar",
+            ".exam-briefing-backdrop",
+            ".exam-briefing-card",
+            ".exam-briefing-mode-btn.is-active",
+            ".exam-briefing-grid",
+            ".exam-briefing-readiness.is-ready",
+            ".exam-start-overlay",
+            ".exam-start-overlay.phase-stabilizing",
+            ".exam-start-overlay.phase-countdown",
+            ".exam-start-overlay.phase-go",
+            ".exam-start-overlay.phase-series-pause",
+            "body.light-mode .exam-start-overlay",
+        ):
+            self.assertIn(css_token, css)
+
+        # 3. Fluxo JS: getStageBriefingData(), modal, overlay 3->2->1->ATIRE! e diferenciação sonora
+        res = run_node(
+            r"""
+            const assert = require("assert");
+            const fs = require("fs");
+            const vm = require("vm");
+            const input = JSON.parse(fs.readFileSync(0, "utf8"));
+
+            const makeEl = (id, tag = "div") => {
+              const classes = new Set();
+              const listeners = {};
+              const attrs = {};
+              const el = {
+                id,
+                tagName: tag.toUpperCase(),
+                hidden: id === "exam-briefing-modal" || id === "exam-start-overlay" || id === "btn-briefing-go-camera",
+                disabled: false,
+                textContent: "",
+                innerText: "",
+                innerHTML: "",
+                value: "",
+                dataset: {},
+                children: [],
+                style: {},
+                classList: {
+                  add: (...cs) => cs.forEach(c => classes.add(c)),
+                  remove: (...cs) => cs.forEach(c => classes.delete(c)),
+                  toggle: (c, f) => { if (f === undefined ? !classes.has(c) : f) classes.add(c); else classes.delete(c); },
+                  contains: (c) => classes.has(c)
+                },
+                setAttribute: (k, v) => { attrs[k] = String(v); },
+                getAttribute: (k) => attrs[k] ?? null,
+                appendChild: (ch) => { el.children.push(ch); return ch; },
+                addEventListener: (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); },
+                dispatch: (ev, payload = {}) => {
+                  const event = { target: payload.target || el, key: payload.key };
+                  (listeners[ev] || []).forEach(fn => fn(event));
+                },
+                querySelectorAll: (sel) => sel === "[data-briefing-mode]" ? modeBtns : []
+              };
+              return el;
+            };
+
+            const els = {};
+            const getEl = (id) => (els[id] = els[id] || makeEl(id));
+            const modeBtns = [
+              Object.assign(makeEl("btn-briefing-mode-defesa", "button"), { closest: (s) => s === "[data-briefing-mode]" ? modeBtns[0] : null }),
+              Object.assign(makeEl("btn-briefing-mode-funcional", "button"), { closest: (s) => s === "[data-briefing-mode]" ? modeBtns[1] : null }),
+              Object.assign(makeEl("btn-briefing-mode-livre", "button"), { closest: (s) => s === "[data-briefing-mode]" ? modeBtns[2] : null })
+            ];
+            modeBtns[0].setAttribute("data-briefing-mode", "PORTE_DEFESA");
+            modeBtns[1].setAttribute("data-briefing-mode", "PORTE_FUNCIONAL");
+            modeBtns[2].setAttribute("data-briefing-mode", "TREINO_LIVRE");
+            els["btn-briefing-mode-defesa"] = modeBtns[0];
+            els["btn-briefing-mode-funcional"] = modeBtns[1];
+            els["btn-briefing-mode-livre"] = modeBtns[2];
+
+            const timeouts = [];
+            const intervals = [];
+            const audioEvents = [];
+            let locked = false;
+            let stable = false;
+            let navCam = 0;
+
+            class AudioCtxMock {
+              constructor() { this.state = "running"; this.currentTime = 1.0; this.destination = {}; }
+              createOscillator() {
+                const ev = { kind: "osc", type: null, freq: null, endFreq: null, start: null, stop: null, filterFreq: null };
+                audioEvents.push(ev);
+                return {
+                  set type(v) { ev.type = v; },
+                  get type() { return ev.type; },
+                  frequency: {
+                    setValueAtTime: (v) => { ev.freq = v; },
+                    linearRampToValueAtTime: (v) => { ev.endFreq = v; }
+                  },
+                  connect: (node) => { if (node && node._isFilter) node._owner = ev; },
+                  start: (t) => { ev.start = t; },
+                  stop: (t) => { ev.stop = t; }
+                };
+              }
+              createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} }; }
+              createBiquadFilter() {
+                const f = { _isFilter: true, _owner: null, type: null, frequency: { setValueAtTime: (v) => { if (f._owner) f._owner.filterFreq = v; else f._freq = v; } }, connect() {} };
+                const origSet = f.frequency.setValueAtTime;
+                f.frequency.setValueAtTime = (v) => { f._freq = v; if (f._owner) f._owner.filterFreq = v; };
+                return f;
+              }
+            }
+
+            const fireTimeout = (pred) => {
+              const t = timeouts.find(x => x.active && pred(x));
+              assert.ok(t, "Timeout esperado não encontrado");
+              t.active = false;
+              t.fn();
+            };
+
+            const sandbox = {
+              console, Math, Number, String, Array, Object, JSON, Date, Set,
+              performance: { now: () => 1000 },
+              setTimeout: (fn, ms) => { const t = { id: timeouts.length + 1, fn, ms, active: true }; timeouts.push(t); return t.id; },
+              clearTimeout: (id) => { const t = timeouts.find(x => x.id === id); if (t) t.active = false; },
+              setInterval: (fn, ms) => { const i = { id: intervals.length + 1, fn, ms, active: true }; intervals.push(i); return i.id; },
+              clearInterval: (id) => { const i = intervals.find(x => x.id === id); if (i) i.active = false; },
+              requestAnimationFrame: () => 1, cancelAnimationFrame: () => {},
+              window: { AudioContext: AudioCtxMock },
+              AudioContext: AudioCtxMock,
+              document: {
+                body: { classList: { contains: () => false, toggle() {} } },
+                getElementById: (id) => getEl(id),
+                createElement: (tag) => makeEl("dyn_" + tag, tag),
+                querySelectorAll: () => [],
+                addEventListener: () => {}
+              },
+              module: { exports: {} }, exports: {}
+            };
+            sandbox.globalThis = sandbox;
+            vm.createContext(sandbox);
+            vm.runInContext(fs.readFileSync(input.ballistics, "utf8"), sandbox);
+            const TA = sandbox.module.exports;
+
+            // Metadados Cartilha sem termos burocráticos
+            const forbidden = /\b(candidato|avaliando|credenciado|30 dias|recarregada)\b/i;
+            const modes = TA.getExamModes();
+            for (const mId of ["PORTE_DEFESA", "PORTE_FUNCIONAL"]) {
+              assert.strictEqual(modes[mId].stages.length, 3);
+              modes[mId].stages.forEach((st) => {
+                assert.strictEqual(forbidden.test(JSON.stringify(st)), false);
+              });
+            }
+
+            TA.initUI({
+              isTargetLocked: () => locked,
+              isDeviceStabilized: () => stable,
+              onNavigateCamera: () => { navCam += 1; }
+            });
+
+            // getStageBriefingData()
+            const bDef = TA.getStageBriefingData("PORTE_DEFESA", "silhueta_5m");
+            assert.strictEqual(bDef.distanceM, 5);
+            assert.strictEqual(bDef.parTimeSec, 20);
+            assert.strictEqual(bDef.passPoints, 30);
+            const bFunc = TA.getStageBriefingData("PORTE_FUNCIONAL", "cores_7m");
+            assert.strictEqual(bFunc.parTimeSec, 8);
+            assert.strictEqual(bFunc.passPoints, 72);
+
+            // Fluxo do modal: bloqueio sem trava -> Ir para Câmera -> trava -> confirmar início
+            getEl("btn-open-exam-briefing").dispatch("click");
+            assert.strictEqual(TA.getState().briefing.modalOpen, true);
+            assert.strictEqual(getEl("exam-briefing-modal").hidden, false);
+            assert.strictEqual(getEl("btn-briefing-go-camera").hidden, false);
+            assert.strictEqual(getEl("btn-briefing-confirm-start").disabled, true);
+
+            getEl("btn-briefing-go-camera").dispatch("click");
+            assert.strictEqual(TA.getState().briefing.modalOpen, false);
+            assert.strictEqual(navCam, 1);
+
+            locked = true;
+            getEl("btn-open-exam-briefing").dispatch("click");
+            assert.strictEqual(getEl("btn-briefing-go-camera").hidden, true);
+            assert.strictEqual(getEl("btn-briefing-confirm-start").disabled, false);
+
+            // Overlay stabilizing -> 3 -> 2 -> 1 -> PISTA LIBERADA · ATIRE! -> 700ms idle
+            getEl("btn-briefing-confirm-start").dispatch("click");
+            assert.strictEqual(getEl("exam-briefing-modal").hidden, true);
+            assert.strictEqual(TA.getState().briefing.overlayPhase, "stabilizing");
+            assert.strictEqual(getEl("exam-start-overlay").classList.contains("phase-stabilizing"), true);
+
+            stable = true;
+            intervals.find(x => x.active).fn();
+            assert.strictEqual(TA.getState().briefing.overlayPhase, "countdown");
+            assert.strictEqual(getEl("exam-overlay-main").textContent, "3");
+            assert.strictEqual(audioEvents[audioEvents.length - 1].type, "triangle");
+            assert.strictEqual(audioEvents[audioEvents.length - 1].freq, 660);
+
+            fireTimeout(t => t.ms === 900);
+            assert.strictEqual(getEl("exam-overlay-main").textContent, "2");
+            fireTimeout(t => t.ms === 900);
+            assert.strictEqual(getEl("exam-overlay-main").textContent, "1");
+            fireTimeout(t => t.ms !== 700);
+            assert.strictEqual(TA.getState().roundState, "running");
+            assert.strictEqual(TA.getState().briefing.overlayPhase, "go");
+            assert.strictEqual(getEl("exam-overlay-main").textContent, "PISTA LIBERADA · ATIRE!");
+            const startTone = audioEvents[audioEvents.length - 1];
+            assert.strictEqual(startTone.type, "square");
+            assert.strictEqual(startTone.freq, 2400);
+
+            fireTimeout(t => t.ms === 700);
+            assert.strictEqual(TA.getState().briefing.overlayPhase, "idle");
+            assert.strictEqual(getEl("exam-start-overlay").hidden, true);
+
+            // Overtime whistle & Stop manual
+            TA.playOvertimeWhistle();
+            const whistleTone = audioEvents[audioEvents.length - 1];
+            assert.strictEqual(whistleTone.type, "sawtooth");
+            assert.strictEqual(whistleTone.freq, 950);
+
+            TA.stopCurrentRound();
+            const stopTone = audioEvents[audioEvents.length - 1];
+            assert.strictEqual(stopTone.type, "triangle");
+            assert.strictEqual(stopTone.freq, 780);
+            assert.strictEqual(stopTone.endFreq, 520);
+
+            // Diferenciação sonora playHitBeep (app.js) vs START (ballistics_echarts.js)
+            const hitEvents = [];
+            const hitCtx = {
+              audioCtx: null,
+              console,
+              window: {
+                AudioContext: class {
+                  constructor() { this.state = "running"; this.currentTime = 2.0; this.destination = {}; }
+                  createOscillator() {
+                    const ev = { type: null, freq: null, stopAt: null };
+                    hitEvents.push(ev);
+                    return { set type(v) { ev.type = v; }, frequency: { setValueAtTime: (v) => { ev.freq = v; } }, connect() {}, start() {}, stop(t) { ev.stopAt = t; } };
+                  }
+                  createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} }; }
+                }
+              }
+            };
+            vm.createContext(hitCtx);
+            vm.runInContext(input.playHitBeepFn, hitCtx);
+            hitCtx.playHitBeep();
+            assert.strictEqual(hitEvents[0].type, "sine");
+            assert.strictEqual(hitEvents[0].freq, 1050);
+            assert.ok(Math.abs((hitEvents[0].stopAt - 2.0) - 0.05) < 0.001);
+            assert.notStrictEqual(hitEvents[0].type, startTone.type);
+            assert.notStrictEqual(hitEvents[0].freq, startTone.freq);
+
+            hitCtx.playHitBeep(420, 90, "triangle");
+            assert.strictEqual(hitEvents[1].type, "triangle");
+            assert.strictEqual(hitEvents[1].freq, 420);
+
+            console.log(JSON.stringify({ ok: true }));
+            """,
+            {
+                "ballistics": str(BALLISTICS_JS),
+                "playHitBeepFn": extract_js_function(app_js, "playHitBeep"),
+            },
+        )
+        self.assertTrue(res["ok"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

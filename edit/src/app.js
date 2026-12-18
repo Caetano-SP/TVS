@@ -1417,7 +1417,7 @@ function startUserPresenceSync() {
 // ========================================================
 let audioCtx = null;
 
-function playHitBeep(freq = 1600, durationMs = 70) {
+function playHitBeep(freq = 1050, durationMs = 50, oscType = "sine") {
   try {
     if (!audioCtx) {
       audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -1428,7 +1428,7 @@ function playHitBeep(freq = 1600, durationMs = 70) {
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
 
-    osc.type = "sine";
+    osc.type = oscType || "sine";
     osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
 
     gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
@@ -1831,6 +1831,7 @@ function lockTargetWithCorners(corners) {
     diagnosticsPanel.textContent = `Alvo ${corners.modelName} travado com sucesso! Pronto para disparos.`;
     window.TargetAnalytics?.scanTargetArea(targetCtx, state.targetWidth, state.targetHeight, corners.modelName, true);
     window.TargetAnalytics?.updateAllCharts();
+    window.TargetAnalytics?.refreshExamBriefingModal?.();
 
     // Muda automaticamente para a Aba 2 [Alvo Retificado]
     switchTab("tab-alvo");
@@ -1854,7 +1855,7 @@ function lockTargetWithCorners(corners) {
             ? "Alvo recalibrado automaticamente. Iniciando rodada..."
             : "Alvo e ambiente recalibrados automaticamente após movimento.";
           if (shouldAutoStart && typeof window !== "undefined") {
-            window.TargetAnalytics?.startOrStopRound?.();
+            window.TargetAnalytics?.startOrStopRound?.({ visualCountdown: true });
           }
         }
       });
@@ -1980,6 +1981,7 @@ function unlockTarget() {
   targetModelLabel.textContent = "Aguardando calibração...";
   diagnosticsPanel.textContent = "Alvo destravado. Aponte a câmera para os 4 marcadores ArUco.";
   playHitBeep(800, 100);
+  window.TargetAnalytics?.refreshExamBriefingModal?.();
 
   drawFallbackTarget();
 }
@@ -3325,7 +3327,8 @@ function recordTargetPlaneShot(targetX, targetY, camX = targetX, camY = targetY,
       return;
     }
   }
-  playHitBeep(shot.penaltyReason ? 950 : 1800, shot.penaltyReason ? 120 : 70);
+  const isErrorOrMiss = Boolean(shot.penaltyReason || shot.zone === "M");
+  playHitBeep(isErrorOrMiss ? 420 : 1050, isErrorOrMiss ? 90 : 50, isErrorOrMiss ? "triangle" : "sine");
   if (typeof recordPerfEvent === "function") {
     recordPerfEvent("HIT", "SHOT");
   }
@@ -6293,6 +6296,7 @@ window.TargetAnalytics?.initUI({
     showTargetGuardNotice(msg || "Trave o alvo antes de iniciar");
     switchTab("tab-camera");
   },
+  onNavigateCamera: () => switchTab("tab-camera"),
   isDeviceStabilized: () => isDeviceStabilized(),
   onStabilityWaitChanged: (isWaiting, roundState) => {
     if (!diagnosticsPanel || roundState !== "preparing") return;
@@ -6337,7 +6341,7 @@ window.TargetAnalytics?.initUI({
   },
   onSafetyElimination: (evalRes) => {
     if (diagnosticsPanel && evalRes) {
-      diagnosticsPanel.textContent = `Candidato ELIMINADO: ${evalRes.reason || "Infração de segurança"}.`;
+      diagnosticsPanel.textContent = `Atirador ELIMINADO: ${evalRes.reason || "Infração de segurança"}.`;
     }
   }
 });

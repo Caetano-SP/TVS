@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-18T09:18:47",
+  "generated_at": "2026-12-18T11:24:25",
   "plan": "Regras/11_plano_diagnostico_e_melhoria_frontend.md",
   "sections": {
     "1_regras_visuais": {
@@ -9,7 +9,7 @@
         "finos": []
       },
       "sombras": {
-        "declaracoes": 7,
+        "declaracoes": 8,
         "pesadas": []
       },
       "backdrop_filter": [],
@@ -18,6 +18,154 @@
       "glow_pulse": [],
       "gradientes": [],
       "tipografia_inter": []
+    },
+    "2_integridade_dom": {
+      "ids_no_dom": 196,
+      "ids_referenciados_js": 155,
+      "ids_orfaos": [
+        "imu-gyro-val",
+        "imu-orient-val",
+        "slider-imu-gyro",
+        "slider-imu-orient"
+      ],
+      "desktop_faixas_pixels_ok": true,
+      "diagnostics_panel_sr_only": true,
+      "camera_error_banner_presente": true,
+      "botoes_mortos_sr_only": [],
+      "desktop_tab_card_forcado_block": [],
+      "desktop_grid_template_columns": "390px 1fr",
+      "modulos_ocultos_is_hidden_module": []
+    },
+    "3_geometria": {
+      "homografia_erros_px": {
+        "roundtrip": 0.0,
+        "resolutionStale": 729.1501,
+        "resolutionRelock": 0.0,
+        "flipStale": 480.487,
+        "flipRelock": 0.0,
+        "zoomStale": 437.7334,
+        "zoomRelock": 0.0
+      },
+      "roi_max_erro_px": {
+        "x": 0.0,
+        "y": 0.0,
+        "cenarios": 24
+      },
+      "guardas_de_estado": {
+        "resolution": {
+          "calls": {
+            "startCamera": 1,
+            "unlockTarget": 1
+          },
+          "stillLocked": false,
+          "staleMatrix": false
+        },
+        "flip": {
+          "calls": {
+            "unlockTarget": 1
+          },
+          "isFlipped": true,
+          "stillLocked": false,
+          "staleMatrix": false
+        },
+        "zoom": {
+          "calls": {
+            "syncZoomUI": 0
+          },
+          "zoomLevel": 1,
+          "digitalZoom": 1
+        }
+      },
+      "listCameras_chamadas_antes_da_autorizacao": 0
+    },
+    "4_performance": {
+      "warpTargetView_600x800": {
+        "projectPoint_chamadas": 0,
+        "objetos_efemeros_estimados": 0,
+        "mediana_ms": 173.4,
+        "min_ms": 153.67,
+        "max_ms": 177.55,
+        "referencia_inline_zero_gc_ms": 13.57,
+        "ganho_estimado_pct": 92.2,
+        "divergencia_bytes_inline_vs_atual": 0
+      },
+      "ciclo_de_vida_rodadas": {
+        "afterStop": {
+          "history": 1,
+          "previousRound": false,
+          "roundNumber": 1
+        },
+        "afterArchive": {
+          "history": 1,
+          "previousRound": true,
+          "roundNumber": 2,
+          "currentShots": 0
+        },
+        "afterReset": {
+          "history": 0,
+          "previousRound": false,
+          "roundNumber": 1
+        }
+      },
+      "echarts_resize_desktop": {
+        "initedAtBoot": 0,
+        "initedOnTarget": 0,
+        "initedOnStats": 5,
+        "pendingAfterBurst": 1,
+        "canceledCount": 5,
+        "resizeCountAfterBurst": 5,
+        "resized": [
+          {
+            "id": "chart-target-map",
+            "sz": {
+              "width": 362,
+              "height": 360
+            }
+          },
+          {
+            "id": "chart-hf-gauge",
+            "sz": {
+              "width": 410,
+              "height": 240
+            }
+          },
+          {
+            "id": "chart-zones-bar",
+            "sz": {
+              "width": 410,
+              "height": 240
+            }
+          },
+          {
+            "id": "chart-radar-compare",
+            "sz": {
+              "width": 410,
+              "height": 260
+            }
+          },
+          {
+            "id": "chart-rounds-evolution",
+            "sz": {
+              "width": 410,
+              "height": 260
+            }
+          }
+        ],
+        "noThrashing": true
+      }
+    },
+    "5_contrato_backend": {
+      "fetch_api_sessions_no_frontend": {
+        "app.js": 0,
+        "ballistics_echarts.js": 1
+      },
+      "post_api_sessions": {
+        "status": 202,
+        "latencia_ms": 9.2,
+        "bytes": 625,
+        "target": "OLIMPICO_360",
+        "shot_count": 4
+      }
     }
   }
 }
