@@ -1565,3 +1565,143 @@ Este arquivo registra todas as modificações, criações de módulos e decisõe
   - `.venv/bin/pytest test/test_admin_security_and_users.py test/test_backend_and_cadence.py test/test_cache_backend.py test/test_performance_backend.py -v` (`30 passed, 55 subtests passed`).
   - `.venv/bin/pytest test/test_locust_backend.py -s -v` (`2 passed`: 38.659 reqs, 1.179,1 req/s médios, pico 2.008,4 req/s, P50=11,0ms, P95=760,0ms, 0 erros).
   - `.venv/bin/pytest test/test_locust_10000_users.py -s -v` (`1 passed`: 62.905 reqs até 10.000 usuários, 1.388,7 req/s médios, pico 2.372,0 req/s, P50=290,0ms, 0 erros).
+
+
+---
+
+## [2026-12-18 08:45] - Criação do Plano 26: Captação Universal de ArUcos (A1–A4 / Qualquer Dimensão), Auto-Zoom de Calibração, Recalibração Pós-Rodada sob START e Inserção Direta do jsPDF
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Planejado (aguardando execução)
+* **Motivo da Alteração:** Estabelecer a especificação técnica e o roteiro de implementação em `Regras/` para universalizar a leitura de ArUcos (folhas A1, A2, A3 e A4 e marcadores do menor ao maior tamanho), adicionar zoom automático na câmera para garantir calibração, adiar a recalibração pós-movimento para o clique no botão `START` quando já houver rodada concluída (permitindo consultar estatísticas e PDF sem interrupções) e garantir a inserção direta do `jsPDF`.
+* **Modificações Realizadas:**
+  1. Criado [26_plano_aruco_universal_autozoom_pos_rodada_e_jspdf.md](26_plano_aruco_universal_autozoom_pos_rodada_e_jspdf.md) com diagnóstico do código atual (`aruco_universal.js`, `aruco-worker.js`, `app.js`, `ballistics_echarts.js`, `index.html`, `exam_pdf_report.js`), diagrama de fluxo, especificação dos 4 pilares, etapas de execução e matriz de validação.
+* **Como Testar:**
+  - Revisar o plano em `Regras/26_plano_aruco_universal_autozoom_pos_rodada_e_jspdf.md` e, após aprovação, executar as Etapas 1 a 6 com validação em `test/`.
+
+
+---
+
+## [2026-12-18 09:08] - Plano 26 (Fase 1): Detector ArUco Universal (A1–A4 / Qualquer Dimensão) e ROI de Canto no Worker
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluída e testada
+* **Motivo da Alteração:** Executar a Fase 1 do [Plano 26](26_plano_aruco_universal_autozoom_pos_rodada_e_jspdf.md) para permitir a captação de ArUcos do menor (~14 px) ao maior (~240 px) tamanho em folhas ISO A1, A2, A3 e A4 (retrato e paisagem), fornecer métricas geométricas para o Auto-Zoom (Fase 2) e recuperar cantos faltantes sob iluminação irregular via ROI em resolução nativa no worker.
+* **Modificações Realizadas:**
+  1. **Detector Universal Multi-Escala (`edit/src/lib/aruco_universal.js`):**
+     - Pirâmide em `detectMarkersDownsampled()` estendida para `[320, 480, 640, 960, 1280, 1600, 1920, origMax]`, iniciando em `_lastGoodDim` (ou `min(maxDim, origMax)`) com prioridade de descida (`480 → 320`) quando houver contornos gigantes (`_lastSawGiantContour`) e expansão ascendente para marcadores pequenos.
+     - Adicionado 3º passe de limiarização adaptativa em `detectMarkers()`: passe padrão (`maxDim/28`, `cut=7`), passe fino (`max(5, maxDim/84)`, `cut=4`, `rowStep=1`) e passe largo anti-*hollow border* (`max(31, maxDim/12)`, `cut=9`), executados sob demanda apenas quando `< 4` marcadores válidos são encontrados.
+     - Flexibilizados os limiares de contorno/quadrilátero (`minPerimeter = max(24, maxDim/80)`, `maxPerimeter = 0.92 * 2*(w+h)`, `area >= 36`, `minSide >= max(6, minPerimeter/6)`) e de quarteto em `_validateTargetQuartet()` (`minEdge >= avgMarkerSide * 1.15`, `maxSide/minSide <= 3.2`, `maxEdge/minEdge <= 4.5`, `area >= 900` e `>= 0.35%` do frame).
+     - Corrigida aproximação poligonal fechada em `_approxQuad()` / `_closedDouglasPeucker()` (decomposição por vértices antipodais em vez de ponto inicial arbitrário na borda) e ordenação cíclica centrada em `_orderTargetQuad()` para inclinações fortes (`> 35°`), além de guarda proporcional em `_refineCorners()` para marcadores pequenos.
+     - Enriquecido o retorno de `identifyTargetCorners()` via `_computeTargetMetrics()` com `bbox`, `coverageW`, `coverageH`, `maxCoverage`, `areaRatio`, `minMarginRatio`, `minMarkerSidePx`, `avgMarkerSidePx` e `needsZoomIn` (`centerArea < frameArea * 0.03`).
+  2. **Refinamento de ROI em Resolução Nativa (`edit/src/workers/aruco-worker.js`):**
+     - Adicionados `extractRoiRgba()` (com buffer reutilizável `roiBuffer`), `estimateParallelogramMissingCorner()`, `estimateKnown5x5MissingCorners()` e `refineMissingMarkersWithRoi()` no fluxo `mode === "calibration"` quando 1–3 marcadores válidos são detectados, recuperando o canto faltante em resolução nativa sem custo adicional no caminho feliz (`>= 4` marcadores) ou no modo `watchdog`.
+  3. **Testes Automatizados (`test/test_aruco_universal.py`):**
+     - Adicionados `test_universal_a1_to_a4_extreme_sizes_portrait_and_landscape` (A1–A4, 4x4 a 7x7, marcadores 14 px a 190 px, retrato e paisagem, métricas e `needsZoomIn`), `test_strong_tilt_quad_ordering` (`-38°`), `test_worker_roi_recovers_shadowed_fourth_corner` e `test_zero_false_positives_extreme_scales`.
+* **Como Testar:**
+  - `.venv/bin/pytest test/test_aruco_universal.py -v` (`10 passed, 13 subtests passed`).
+  - `.venv/bin/pytest test/test_aruco_universal.py test/test_fase1_otimizacoes.py test/test_fase2_resolucao.py test/test_fase4_watchdog.py test/test_performance_backend.py -v` (`28 passed, 13 subtests passed`).
+
+
+---
+
+## [2026-12-18 09:14] - Plano 26 (Fase 2): Auto-Zoom de Calibração em Malha Fechada
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluída e testada
+* **Motivo da Alteração:** Executar a Fase 2 do [Plano 26](26_plano_aruco_universal_autozoom_pos_rodada_e_jspdf.md) para automatizar o ajuste de zoom óptico/digital durante a calibração ArUco (evitando ajuste manual conforme muda o tamanho da folha A1–A4 ou a distância do tripé).
+* **Modificações Realizadas:**
+  1. **UI da Barra de Zoom (`edit/src/index.html`, `edit/src/style.css`):**
+     - Adicionado o botão toggle `#btn-zoom-auto` (`Auto`) em `.zoom-presets` (grid de 5 colunas), ativo por padrão durante a calibração, com estado visual `.zoom-auto-btn.active` e bloqueio sincronizado em `syncZoomControlsDisabled()`.
+  2. **Controlador em Malha Fechada & Teto Dinâmico (`edit/src/app.js`):**
+     - Adicionado `getMaxEffectiveZoom()` consultando `track.getCapabilities().zoom.max` (`maxEffectiveZoom = max(4.0, min(8.0, maxHwZoom))`), mantendo `digitalZoom <= 4.0` e atualizando `cameraZoomSlider.max`.
+     - Implementados `evaluateAutoZoom()`, `extractCornerMetricsForAutoZoom()`, `setAutoZoomEnabled()`, `resetAutoZoomCycle()` e `syncAutoZoomUI()`:
+       * **Estágio A (0–3 marcadores):** aguarda 700 ms sem marcadores, recua para `1.0x` se necessário e percorre `exploreSequence` (`[1.0, 1.5, 2.0, 2.6, 3.2, 4.0]`); com 1–3 marcadores, aplica zoom out (`* 0.80`) se houver corte na borda (`< 4%`) ou zoom in (`+0.5x`) se `avgMarkerSidePx < 22`.
+       * **Estágio B (4/4 marcadores):** aplica ajuste proporcional amortecido (`+0.8x` máx./passo, `settleMs = 380 ms`, `maxSteps = 6`) para convergir à zona de `55%–82%` com margem `>= 5%` e banda de histerese até `86%` sem oscilação (*hunting*), segurando o `checkAutoLock()` enquanto o zoom estabiliza e exibindo `AUTO-ZOOM <Z>x · ENQUADRANDO/BUSCANDO` em `#camera-aruco-state`.
+     - Interação manual no slider ou presets (`1x–3x`) desativa `Auto` imediatamente; iniciar/rearmar calibração ArUco reativa `Auto`; `lockTargetWithCorners()` bloqueia todos os controles de zoom.
+  3. **Testes Automatizados (`test/test_plano26_aruco_autozoom_jspdf.py`):**
+     - Criada suíte validando UI/CSS de `#btn-zoom-auto`, convergência em `<= 4` passos para `55%–82%` sem *hunting*, recuo em cobertura de `95%` a `2.5x`, Estágio A (`0` e `1–3` marcadores), teto dinâmico `4x–8x`, pausa manual e travamento dos controles em `lockTargetWithCorners()`.
+* **Como Testar:**
+  - `.venv/bin/pytest test/test_plano26_aruco_autozoom_jspdf.py test/test_aruco_universal.py test/test_fase1_otimizacoes.py test/test_fase2_resolucao.py test/test_fase4_watchdog.py -v` (`25 passed, 13 subtests passed`).
+  - `.venv/bin/pytest test/test_frontend_diagnostics.py -k "TestVisualRulesAudit or test_plano20_etapa1_aruco_otimizacao_e_instrumentacao or test_abas_obrigatorias_existem" -v` (`11 passed`).
+
+
+---
+
+## [2026-12-18 09:20] - Plano 26 (Fase 3): Recalibração Pós-Rodada Sob Demanda no Botão `START`
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluída e testada
+* **Motivo da Alteração:** Executar a Fase 3 do [Plano 26](26_plano_aruco_universal_autozoom_pos_rodada_e_jspdf.md) para impedir que movimentos do aparelho após o término de uma rodada disparem recalibrações em loop ou tirem o usuário da aba Estatísticas / modal PDF, adiando a recalibração para o pressionamento de `START`.
+* **Modificações Realizadas:**
+  1. **Detecção de Ociosidade Pós-Rodada e Estado Pendente (`edit/src/app.js`):**
+     - Adicionadas as flags `pendingPostMotionRecalibration`, `pendingRecalibReason` e `autoStartAfterRecalib` em `state`.
+     - Implementadas `isPostCompletedRoundIdle()` (verifica ausência de rodada `running`/`preparing` e existência de rodada concluída em `roundState === "stopped"`, `roundsHistory` ou `currentShots`) e `markPendingPostMotionRecalibration(reason)`, que pausa a detecção de laser e exibe `"MOVIMENTO — RECALIBRA NO START"` sem destravar `isTargetLocked`, sem trocar de aba e sem iniciar timers/alarmes.
+     - Suspensos novos disparos em `runOpticalDriftWatchdog()`, `evaluateOpticalDrift()`, `triggerImuMicroTremorPause()`, `handleDeviceMotion()` e `handleDeviceOrientation()` enquanto `pendingPostMotionRecalibration === true`, preservando a proteção imediata durante rodadas ativas (`running`/`preparing`).
+  2. **Gatilho no Botão `START` e Auto-Início Pós-Trava (`edit/src/ballistics_echarts.js`, `edit/src/app.js`):**
+     - Adicionado o callback `onBeforeStartRecalibrate()` em `TargetAnalytics.startOrStopRound()` antes da verificação de início da rodada.
+     - Implementada `activateImmediateArucoRecalibration()`, que ao receber o clique em `START` com pendência limpa `pendingPostMotionRecalibration`, marca `autoStartAfterRecalib = true`, destrava a homografia antiga, arma `arucoCalibrationArmed = true` + `Auto-Zoom` e monitora timeout de 10 s.
+     - Em `lockTargetWithCorners()`, ao concluir `autoCalibrateLaserEnvironment()` com `autoStartAfterRecalib === true`, zera a flag e invoca `TargetAnalytics.startOrStopRound()` automaticamente.
+  3. **Testes Automatizados (`test/test_plano26_aruco_autozoom_jspdf.py`):**
+     - Adicionado `test_3_post_round_recalibration_deferred_until_start` cobrindo movimento IMU/óptico pós-rodada sem troca de aba, suspensão do watchdog, interceptação pelo `START`, início automático da rodada ao travar os 4 ArUcos, proteção imediata durante rodada ativa (`running`) e limpeza de `autoStartAfterRecalib` no timeout de 10 s.
+* **Como Testar:**
+  - `.venv/bin/pytest test/test_plano26_aruco_autozoom_jspdf.py test/test_fase4_watchdog.py test/test_fase6_lifecycle.py test/test_fase7_consolidacao.py test/test_fase1_otimizacoes.py -v` (`19 passed`).
+  - `.venv/bin/pytest test/test_frontend_diagnostics.py -k "test_etapa3_watchdog_optico_continuo_e_pausa_aruco_perdido or test_etapa4_cadencia_minima_burst_guard_e_rollback_imu or test_plano14_360virtu_dom_audio_e_autocalibracao or test_plano20_etapa1_aruco_otimizacao_e_instrumentacao" -v` (`4 passed`).
+
+
+---
+
+## [2026-12-18 09:24] - Plano 26 (Fase 4): Inserção Direta do `jsPDF`, Metadados de Calibração e Folhas ArUco A1–A4
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluída e testada
+* **Motivo da Alteração:** Executar a Fase 4 do [Plano 26](26_plano_aruco_universal_autozoom_pos_rodada_e_jspdf.md) para carregar `lib/jspdf.umd.min.js` diretamente no bootstrap via `defer`, exibir metadados de calibração no relatório PDF e disponibilizar o gerador vetorial offline de folhas de alvo A1–A4.
+* **Modificações Realizadas:**
+  1. **Inserção Direta Offline-First (`edit/src/index.html`):**
+     - Adicionado `<script defer src="lib/jspdf.umd.min.js"></script>` imediatamente antes de `<script defer src="exam_pdf_report.js"></script>`, mantendo `data-jspdf-src="lib/jspdf.umd.min.js"` e `ensureJsPdfLoaded()` como fallback idempotente sem bloquear o boot.
+  2. **Metadados de Calibração e Gerador de Folhas ArUco (`edit/src/app.js`, `edit/src/exam_pdf_report.js`):**
+     - Em `initPdfExportModal()` (`edit/src/app.js`), `readMeta()` passou a enviar `calibrationModel`, `calibrationDictionary` e `calibrationZoom`.
+     - Em `collectReportSnapshot()` e `buildPdfDocument()` (`edit/src/exam_pdf_report.js`), o cabeçalho técnico do relatório exibe `Calibração: <modelo> · <dicionário> · Zoom <Z>x` quando disponível.
+     - Adicionado e exportado `ExamPdfReport.generateArucoSheetPdf({ format, orientation, markerSizeMm, dictionary, ids })`, gerando folhas vetoriais A1, A2, A3 e A4 100% offline com `ARUCO_DICTIONARIES` (4x4 a 7x7).
+  3. **Testes Automatizados (`test/test_plano26_aruco_autozoom_jspdf.py`, `test/test_fase1_otimizacoes.py`):**
+     - Atualizado `test_6_boot_defer_e_lazyload_jspdf` para validar `<script defer src="lib/jspdf.umd.min.js">` antes de `exam_pdf_report.js`.
+     - Adicionado `test_4_jspdf_direct_inclusion_offline_export_and_aruco_sheets` validando resolução síncrona sem injeção dinâmica extra, geração de blob `%PDF-` com metadados de calibração e geração de folhas A1–A4 vetoriais.
+* **Como Testar:**
+  - `.venv/bin/pytest test/test_plano26_aruco_autozoom_jspdf.py test/test_fase1_otimizacoes.py -v` (`10 passed`).
+  - `.venv/bin/pytest test/test_frontend_diagnostics.py -k "pdf" -v` (`1 passed`).
+
+
+---
+
+## [2026-12-18 09:28] - Plano 26 (Fase 5): Validação Automatizada Completa e Integração E2E
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluída e homologada
+* **Motivo da Alteração:** Executar a Fase 5 do [Plano 26](26_plano_aruco_universal_autozoom_pos_rodada_e_jspdf.md) consolidando os testes de contrato e integração ponta a ponta (E2E) entre detector ArUco universal, Auto-Zoom em malha fechada, recalibração no `START` e `jsPDF`.
+* **Modificações Realizadas:**
+  1. **Teste E2E em Cena Sintética A1 (`test/test_plano26_aruco_autozoom_jspdf.py`):**
+     - Adicionado `test_5_end_to_end_cv2_a1_autozoom_post_round_start_and_pdf`, gerando folha A1 distante (`1280×720`) com `cv2.aruco`, aplicando recorte progressivo de zoom digital conduzido por `ArUcoUniversalDetector` + `identifyTargetCorners` + `evaluateAutoZoom()` até convergir para `55%–82%` com `action === "settled"`.
+  2. **Contrato de Regressão (`test/test_frontend_diagnostics.py`):**
+     - Adicionado `test_plano26_aruco_universal_autozoom_pos_rodada_e_jspdf` garantindo os símbolos e ordem de scripts em `index.html`, `style.css`, `aruco_universal.js`, `aruco-worker.js`, `app.js`, `ballistics_echarts.js` e `exam_pdf_report.js`.
+* **Como Testar:**
+  - `.venv/bin/pytest test/test_aruco_universal.py test/test_plano26_aruco_autozoom_jspdf.py test/test_fase1_otimizacoes.py test/test_fase2_resolucao.py test/test_fase4_watchdog.py test/test_fase6_lifecycle.py test/test_fase7_consolidacao.py test/test_performance_backend.py test/test_admin_security_and_users.py -v` (`45 passed, 68 subtests passed`).
+  - `.venv/bin/pytest test/test_frontend_diagnostics.py -k "TestVisualRulesAudit or test_plano26_aruco_universal_autozoom_pos_rodada_e_jspdf or test_plano20_etapa1_aruco_otimizacao_e_instrumentacao or test_plano19_regras_porte_metricas_e_pdf" -v` (`12 passed`).
+
+
+---
+
+## [2026-12-18 09:31] - Plano 26 (Fase 6): Empacotamento Final, Sincronização Android e Conclusão
+
+* **Responsável:** Equipe de Desenvolvimento (Antigravity & Usuário)
+* **Status:** Concluído
+* **Motivo da Alteração:** Executar a Fase 6 do [Plano 26](26_plano_aruco_universal_autozoom_pos_rodada_e_jspdf.md), sincronizando `edit/src/` com `backup/src/`, gerando os artefatos comprimidos em `data/` e atualizando `android_app/www/`.
+* **Modificações Realizadas:**
+  1. **Empacotamento e Sincronização (`edit/tools/gerenciador_projeto.py all`):**
+     - `backup/src/` sincronizado (17 arquivos).
+     - `data/` comprimido (17 arquivos, `2,710,810 B` → Gzip `950,809 B` e Brotli `700,117 B`, incluindo `lib/jspdf.umd.min.js.gz` e `.br`).
+     - `android_app/www/` sincronizado (17 arquivos).
+  2. **Documentação (`Regras/26_plano_aruco_universal_autozoom_pos_rodada_e_jspdf.md`, `Regras/historico_alteracoes.md`):**
+     - Plano 26 marcado como `Concluído` com todas as 6 etapas finalizadas.
+* **Como Testar:**
+  - `.venv/bin/python3 edit/tools/gerenciador_projeto.py all`
+  - `.venv/bin/pytest test/test_aruco_universal.py test/test_plano26_aruco_autozoom_jspdf.py -v` (`15 passed, 13 subtests passed`).

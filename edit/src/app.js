@@ -22,6 +22,7 @@ const perfProfileSelect = null;
 const perfProfileStatus = null;
 const cameraZoomSlider = document.getElementById("camera-zoom-slider");
 const cameraZoomVal = document.getElementById("camera-zoom-val");
+const btnZoomAuto = document.getElementById("btn-zoom-auto");
 const zoomPresetButtons = document.querySelectorAll(".zoom-preset-btn");
 const guideCorners = {
   tl: document.getElementById("guide-corner-tl"),
@@ -512,6 +513,22 @@ const state = {
   zoomLevel: 1.0,
   hwZoom: 1.0,
   digitalZoom: 1.0,
+  maxHwZoom: 1.0,
+  maxEffectiveZoom: 4.0,
+  autoZoomEnabled: true,
+  autoZoom: {
+    enabled: true,
+    phase: "idle", // "idle" | "exploring" | "framing" | "settled"
+    lastAdjustAt: 0,
+    settleMs: 380,
+    stepCount: 0,
+    maxSteps: 6,
+    exploreSequence: [1.0, 1.5, 2.0, 2.6, 3.2, 4.0],
+    exploreIndex: 0,
+    noMarkerSince: 0,
+    backedOutToOne: false,
+    lastReason: ""
+  },
   lastFrameTime: performance.now(),
   frameCount: 0,
   currentFps: 0,
@@ -565,6 +582,9 @@ const state = {
   // Protecao contra Descalibracao (IMU + Watchdog Optico)
   laserDetectionPaused: false,
   isAutoRecalibrating: false,
+  pendingPostMotionRecalibration: false,
+  pendingRecalibReason: null,
+  autoStartAfterRecalib: false,
   imuAnchor: null,
   imuLatestOrientation: null,
   imuMonitoringActive: false,
@@ -1604,6 +1624,26 @@ function processTargetCorners(markers, validatedCorners = null, rawCount = null)
     updateGuideCorners(markers, true);
     state.targetCorners = corners;
     state.autoLockLastValidAt = now;
+
+    if (typeof evaluateAutoZoom === "function" && state.arucoCalibrationArmed && !state.isTargetLocked && !state.manualCalibrationMode) {
+      const frameW = typeof cameraCanvas !== "undefined" && cameraCanvas ? cameraCanvas.width : 0;
+      const frameH = typeof cameraCanvas !== "undefined" && cameraCanvas ? cameraCanvas.height : 0;
+      const azResult = evaluateAutoZoom(markers, corners, frameW, frameH, now);
+      if (azResult && (azResult.action === "zoom_in" || azResult.action === "zoom_out" || azResult.action === "settling")) {
+        state.autoLockStartTime = 0;
+        if (lockProgressContainer) lockProgressContainer.style.display = "none";
+        if (lockProgressBar) lockProgressBar.style.width = "0%";
+        if (cameraArucoState) {
+          cameraArucoState.textContent = `AUTO-ZOOM ${(Number(state.zoomLevel) || 1.0).toFixed(1)}x · ENQUADRANDO`;
+        }
+        if (guideInstruction) {
+          guideInstruction.textContent = "Ajustando zoom automático…";
+          guideInstruction.style.color = "#A9DFD8";
+        }
+        return;
+      }
+    }
+
     checkAutoLock();
     return;
   }
@@ -1625,9 +1665,19 @@ function processTargetCorners(markers, validatedCorners = null, rawCount = null)
   lockProgressContainer.style.display = "none";
   state.lastTargetCenter = null;
 
-  const statusTxt = markers.length > 0
+  let azExploreStatus = null;
+  if (typeof evaluateAutoZoom === "function" && state.arucoCalibrationArmed && !state.isTargetLocked && !state.manualCalibrationMode) {
+    const frameW = typeof cameraCanvas !== "undefined" && cameraCanvas ? cameraCanvas.width : 0;
+    const frameH = typeof cameraCanvas !== "undefined" && cameraCanvas ? cameraCanvas.height : 0;
+    const azResult = evaluateAutoZoom(markers, null, frameW, frameH, now);
+    if (azResult && (azResult.action === "explore" || azResult.action === "zoom_out_partial" || azResult.action === "zoom_in_partial" || azResult.action === "settling")) {
+      azExploreStatus = `AUTO-ZOOM ${(Number(state.zoomLevel) || 1.0).toFixed(1)}x · BUSCANDO`;
+    }
+  }
+
+  const statusTxt = azExploreStatus || (markers.length > 0
     ? `${markers.length}/4 ARUCOS (${markers[0].dictionary.replace("DICT_", "")})`
-    : "BUSCANDO 4 ARUCOS";
+    : "BUSCANDO 4 ARUCOS");
   if (cameraArucoState) cameraArucoState.textContent = statusTxt;
   badgeTarget.textContent = markers.length > 0
     ? `ALVO: ${markers.length}/4 MARCADORES`
@@ -1706,6 +1756,9 @@ function lockTargetWithCorners(corners) {
   state.lastLaserTriggerY = -9999;
   state.lastShotTimestamp = 0;
   state.laserWarmupUntil = performance.now() + 350;
+  if (state.autoZoom) {
+    state.autoZoom.phase = "idle";
+  }
   syncZoomControlsDisabled(true);
   resetLaserBackground(true);
 
@@ -1789,16 +1842,24 @@ function lockTargetWithCorners(corners) {
         state.autoRecalibTimeoutId = null;
       }
       state.isAutoRecalibrating = false;
+      const shouldAutoStart = Boolean(state.autoStartAfterRecalib);
+      state.autoStartAfterRecalib = false;
       updateStatusBadge(true, "RECALIBRANDO AMBIENTE...");
       Promise.resolve(autoCalibrateLaserEnvironment()).finally(() => {
         resetLaserBackground(true);
         state.laserDetectionPaused = false;
         if (state.isTargetLocked) {
           updateStatusBadge(true, "RECALIBRADO — PRONTO");
-          diagnosticsPanel.textContent = "Alvo e ambiente recalibrados automaticamente após movimento.";
+          diagnosticsPanel.textContent = shouldAutoStart
+            ? "Alvo recalibrado automaticamente. Iniciando rodada..."
+            : "Alvo e ambiente recalibrados automaticamente após movimento.";
+          if (shouldAutoStart && typeof window !== "undefined") {
+            window.TargetAnalytics?.startOrStopRound?.();
+          }
         }
       });
     } else {
+      state.autoStartAfterRecalib = false;
       state.laserDetectionPaused = false;
     }
   } else {
@@ -1857,6 +1918,9 @@ function unlockTarget() {
   state.imuMotionStreak = 0;
   state.arucoLossPaused = false;
   state.arucoLossStreak = 0;
+  state.pendingPostMotionRecalibration = false;
+  state.pendingRecalibReason = null;
+  state.autoStartAfterRecalib = false;
   if (!state.arucoInFlightId) {
     state.arucoWorkerBusy = false;
   }
@@ -1875,6 +1939,9 @@ function unlockTarget() {
   state.lastLaserTriggerX = -9999;
   state.lastLaserTriggerY = -9999;
   updateGuideCorners([], false);
+  if (typeof resetAutoZoomCycle === "function") {
+    resetAutoZoomCycle(false);
+  }
   syncZoomControlsDisabled(false);
   resetLaserBackground(false);
   applyCameraHardwareLock(false);
@@ -3363,27 +3430,316 @@ function syncCameraCanvasDimensions(desiredRes) {
   return false;
 }
 
+function getMaxEffectiveZoom(stream = state.currentStream) {
+  let maxHwZoom = 1.0;
+  if (stream) {
+    try {
+      const track = stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
+      const caps = track && typeof track.getCapabilities === "function" ? track.getCapabilities() : null;
+      if (caps && caps.zoom && typeof caps.zoom.max === "number" && caps.zoom.max > 1.0) {
+        maxHwZoom = Number(caps.zoom.max);
+      }
+    } catch (_) {
+      maxHwZoom = 1.0;
+    }
+  }
+  const maxEffective = Math.max(4.0, Math.min(8.0, maxHwZoom));
+  state.maxHwZoom = maxHwZoom;
+  state.maxEffectiveZoom = maxEffective;
+  if (typeof cameraZoomSlider !== "undefined" && cameraZoomSlider) {
+    cameraZoomSlider.max = maxEffective.toFixed(1);
+  }
+  return maxEffective;
+}
+
+function isAutoZoomActive() {
+  return Boolean(state.autoZoomEnabled && state.autoZoom && state.autoZoom.enabled);
+}
+
+function syncAutoZoomUI() {
+  if (typeof btnZoomAuto === "undefined" || !btnZoomAuto) return;
+  const active = isAutoZoomActive();
+  btnZoomAuto.classList.toggle("active", active);
+  btnZoomAuto.setAttribute("aria-pressed", active ? "true" : "false");
+}
+
+function setAutoZoomEnabled(enabled, reason = "") {
+  const flag = Boolean(enabled);
+  state.autoZoomEnabled = flag;
+  if (state.autoZoom) {
+    state.autoZoom.enabled = flag;
+    state.autoZoom.lastReason = reason;
+    if (!flag) {
+      state.autoZoom.phase = "idle";
+    } else if (state.autoZoom.phase === "idle") {
+      state.autoZoom.phase = "exploring";
+    }
+  }
+  syncAutoZoomUI();
+}
+
+function resetAutoZoomCycle(reEnable = false) {
+  if (reEnable) {
+    state.autoZoomEnabled = true;
+  }
+  if (state.autoZoom) {
+    if (reEnable) state.autoZoom.enabled = true;
+    state.autoZoom.phase = isAutoZoomActive() ? "exploring" : "idle";
+    state.autoZoom.lastAdjustAt = 0;
+    state.autoZoom.stepCount = 0;
+    state.autoZoom.exploreIndex = 0;
+    state.autoZoom.noMarkerSince = 0;
+    state.autoZoom.backedOutToOne = false;
+    state.autoZoom.lastReason = "";
+  }
+  syncAutoZoomUI();
+}
+
+function extractCornerMetricsForAutoZoom(corners, frameWidth, frameHeight) {
+  if (!corners) return null;
+  if (
+    typeof corners.maxCoverage === "number" &&
+    typeof corners.minMarginRatio === "number" &&
+    typeof corners.minMarkerSidePx === "number"
+  ) {
+    return {
+      maxCoverage: corners.maxCoverage,
+      minMarginRatio: corners.minMarginRatio,
+      minMarkerSidePx: corners.minMarkerSidePx,
+      needsZoomIn: Boolean(corners.needsZoomIn)
+    };
+  }
+  const oc = corners.outerCorners || corners;
+  const pts = [oc.tl, oc.tr, oc.br, oc.bl].filter(Boolean);
+  if (pts.length < 4 || frameWidth <= 0 || frameHeight <= 0) {
+    return { maxCoverage: 0.7, minMarginRatio: 0.1, minMarkerSidePx: 30, needsZoomIn: false };
+  }
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  let minMargin = Infinity;
+  for (const p of pts) {
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+    const m = Math.min(p.x / frameWidth, (frameWidth - p.x) / frameWidth, p.y / frameHeight, (frameHeight - p.y) / frameHeight);
+    if (m < minMargin) minMargin = m;
+  }
+  const maxCoverage = Math.max((maxX - minX) / frameWidth, (maxY - minY) / frameHeight);
+  return {
+    maxCoverage,
+    minMarginRatio: minMargin,
+    minMarkerSidePx: typeof corners.minMarkerSidePx === "number" ? corners.minMarkerSidePx : 32,
+    needsZoomIn: Boolean(corners.needsZoomIn)
+  };
+}
+
+function evaluateAutoZoom(markers, corners, frameWidth, frameHeight, now = perfNowMs()) {
+  if (!isAutoZoomActive() || !state.arucoCalibrationArmed || state.isTargetLocked || state.manualCalibrationMode) {
+    return { action: "disabled", zoom: Number(state.zoomLevel) || 1.0 };
+  }
+
+  const az = state.autoZoom;
+  const settleMs = az.settleMs || 380;
+  const currentZ = Math.max(1.0, Number(state.zoomLevel) || 1.0);
+  const maxZ = getMaxEffectiveZoom();
+  const round1 = v => Math.round(v * 10) / 10;
+
+  if (az.lastAdjustAt > 0 && (now - az.lastAdjustAt) < settleMs) {
+    return { action: "settling", phase: az.phase, zoom: currentZ };
+  }
+
+  // Estagio B: 4/4 ArUcos detectados -> enquadramento fino com histerese
+  if (corners) {
+    az.noMarkerSince = 0;
+    const metrics = extractCornerMetricsForAutoZoom(corners, frameWidth, frameHeight);
+    const { maxCoverage, minMarginRatio, minMarkerSidePx, needsZoomIn } = metrics;
+
+    // 1. Muito proximo / quase cortando bordas -> zoom out primeiro
+    if (maxCoverage > 0.86 || minMarginRatio < 0.04) {
+      if (currentZ <= 1.05 || az.stepCount >= az.maxSteps) {
+        az.phase = "settled";
+        return { action: "settled", zoom: currentZ };
+      }
+      let nextZ = round1(Math.max(1.0, currentZ * 0.84));
+      if (Math.abs(nextZ - currentZ) < 0.1) {
+        nextZ = round1(Math.max(1.0, currentZ - 0.1));
+      }
+      az.phase = "framing";
+      az.stepCount += 1;
+      az.lastAdjustAt = now;
+      applyCameraZoom(nextZ);
+      return { action: "zoom_out", zoom: nextZ };
+    }
+
+    // 2. Zona morta + banda de histerese (55%-82% alvo, tolerando ate 86% sem oscilar)
+    const inTargetBand = maxCoverage >= 0.55 && maxCoverage <= 0.82 && minMarginRatio >= 0.05 && minMarkerSidePx >= 20 && !needsZoomIn;
+    const inHysteresisBand = maxCoverage >= 0.55 && maxCoverage <= 0.86 && minMarginRatio >= 0.04 && minMarkerSidePx >= 20 && !needsZoomIn;
+    if (inTargetBand || inHysteresisBand) {
+      az.phase = "settled";
+      return { action: "settled", zoom: currentZ };
+    }
+
+    // 3. Muito distante ou marcador muito pequeno -> zoom in proporcional amortecido
+    if (currentZ >= maxZ - 0.05 || az.stepCount >= az.maxSteps) {
+      az.phase = "settled";
+      return { action: "settled", zoom: currentZ };
+    }
+
+    const safeCov = Math.max(maxCoverage, 0.15);
+    let desiredZ = currentZ * (1 + 0.7 * (0.70 / safeCov - 1));
+    if (minMarkerSidePx > 0 && minMarkerSidePx < 20 && maxCoverage >= 0.55) {
+      desiredZ = Math.max(desiredZ, currentZ * (22 / Math.max(8, minMarkerSidePx)));
+    }
+    desiredZ = Math.min(desiredZ, currentZ + 0.8);
+    if (maxCoverage >= 0.35) {
+      const maxSafeByCov = currentZ * (0.80 / Math.max(maxCoverage, 0.08));
+      desiredZ = Math.min(desiredZ, Math.max(currentZ, maxSafeByCov));
+    }
+
+    let nextZ = round1(Math.min(maxZ, Math.max(1.0, desiredZ)));
+    if (nextZ <= currentZ) {
+      nextZ = round1(Math.min(maxZ, currentZ + 0.1));
+    }
+    if (Math.abs(nextZ - currentZ) < 0.05) {
+      az.phase = "settled";
+      return { action: "settled", zoom: currentZ };
+    }
+
+    az.phase = "framing";
+    az.stepCount += 1;
+    az.lastAdjustAt = now;
+    applyCameraZoom(nextZ);
+    return { action: "zoom_in", zoom: nextZ };
+  }
+
+  // Estagio A: Busca exploratoria (< 4 ArUcos)
+  if (az.stepCount >= az.maxSteps) {
+    return { action: "max_steps", zoom: currentZ };
+  }
+
+  const list = Array.isArray(markers) ? markers : [];
+  if (list.length === 0) {
+    if (az.noMarkerSince === 0) {
+      az.noMarkerSince = now;
+      return { action: "wait_no_marker", zoom: currentZ };
+    }
+    if (now - az.noMarkerSince < 700) {
+      return { action: "wait_no_marker", zoom: currentZ };
+    }
+    if (currentZ > 1.05 && !az.backedOutToOne) {
+      az.backedOutToOne = true;
+      az.exploreIndex = 0;
+      az.phase = "exploring";
+      az.stepCount += 1;
+      az.lastAdjustAt = now;
+      az.noMarkerSince = now;
+      applyCameraZoom(1.0);
+      return { action: "explore", zoom: 1.0 };
+    }
+
+    const seq = (az.exploreSequence || [1.0, 1.5, 2.0, 2.6, 3.2, 4.0]).filter(z => z <= maxZ + 0.01);
+    while (az.exploreIndex < seq.length && Math.abs(seq[az.exploreIndex] - currentZ) < 0.15) {
+      az.exploreIndex += 1;
+    }
+    if (az.exploreIndex < seq.length) {
+      const nextZ = round1(seq[az.exploreIndex]);
+      az.exploreIndex += 1;
+      az.phase = "exploring";
+      az.stepCount += 1;
+      az.lastAdjustAt = now;
+      az.noMarkerSince = now;
+      applyCameraZoom(nextZ);
+      return { action: "explore", zoom: nextZ };
+    }
+    az.noMarkerSince = now;
+    return { action: "explore_done", zoom: currentZ };
+  }
+
+  // 1 <= markers.length <= 3
+  az.noMarkerSince = 0;
+  let edgeClipped = false;
+  let sideSum = 0;
+  let sideCount = 0;
+  for (const m of list) {
+    if (!m) continue;
+    if (typeof m.avgSide === "number" && m.avgSide > 0) {
+      sideSum += m.avgSide;
+      sideCount += 1;
+    }
+    if (frameWidth > 0 && frameHeight > 0) {
+      const pts = Array.isArray(m.corners) && m.corners.length > 0 ? m.corners : (m.center ? [m.center] : []);
+      for (const p of pts) {
+        if (
+          p.x < frameWidth * 0.04 || p.x > frameWidth * 0.96 ||
+          p.y < frameHeight * 0.04 || p.y > frameHeight * 0.96
+        ) {
+          edgeClipped = true;
+          break;
+        }
+      }
+    }
+    if (edgeClipped) break;
+  }
+
+  if (edgeClipped && currentZ > 1.05) {
+    const nextZ = round1(Math.min(currentZ - 0.1, Math.max(1.0, currentZ * 0.80)));
+    az.phase = "exploring";
+    az.stepCount += 1;
+    az.lastAdjustAt = now;
+    applyCameraZoom(nextZ);
+    return { action: "zoom_out_partial", zoom: nextZ };
+  }
+
+  const avgMarkerSidePx = sideCount > 0 ? sideSum / sideCount : 0;
+  if (avgMarkerSidePx > 0 && avgMarkerSidePx < 22 && currentZ < maxZ - 0.05) {
+    const nextZ = round1(Math.min(maxZ, currentZ + 0.5));
+    az.phase = "exploring";
+    az.stepCount += 1;
+    az.lastAdjustAt = now;
+    applyCameraZoom(nextZ);
+    return { action: "zoom_in_partial", zoom: nextZ };
+  }
+
+  return { action: "hold_partial", zoom: currentZ };
+}
+
 function syncZoomControlsDisabled(disabled) {
-  if (cameraZoomSlider) cameraZoomSlider.disabled = Boolean(disabled);
-  zoomPresetButtons.forEach(btn => {
-    btn.disabled = Boolean(disabled);
-  });
+  const flag = Boolean(disabled);
+  if (typeof cameraZoomSlider !== "undefined" && cameraZoomSlider) cameraZoomSlider.disabled = flag;
+  if (typeof btnZoomAuto !== "undefined" && btnZoomAuto) btnZoomAuto.disabled = flag;
+  if (typeof zoomPresetButtons !== "undefined" && zoomPresetButtons) {
+    zoomPresetButtons.forEach(btn => {
+      btn.disabled = flag;
+    });
+  }
 }
 
 function syncZoomUI(zoomValue) {
   const z = Number(zoomValue) || 1.0;
-  if (cameraZoomVal) cameraZoomVal.textContent = `${z.toFixed(1)}x`;
-  if (cameraZoomSlider) cameraZoomSlider.value = z.toFixed(1);
-  zoomPresetButtons.forEach(btn => {
-    const btnZ = parseFloat(btn.getAttribute("data-zoom"));
-    btn.classList.toggle("active", Math.abs(btnZ - z) < 0.08);
-  });
+  if (typeof cameraZoomVal !== "undefined" && cameraZoomVal) cameraZoomVal.textContent = `${z.toFixed(1)}x`;
+  if (typeof cameraZoomSlider !== "undefined" && cameraZoomSlider) cameraZoomSlider.value = z.toFixed(1);
+  if (typeof zoomPresetButtons !== "undefined" && zoomPresetButtons) {
+    zoomPresetButtons.forEach(btn => {
+      if (!btn.hasAttribute("data-zoom")) return;
+      const btnZ = parseFloat(btn.getAttribute("data-zoom"));
+      btn.classList.toggle("active", Math.abs(btnZ - z) < 0.08);
+    });
+  }
+  syncAutoZoomUI();
 }
 
 async function applyCameraZoom(requestedZoom) {
   if (state.isTargetLocked) return;
-  const z = Math.max(1.0, Math.min(4.0, Math.round((Number(requestedZoom) || 1.0) * 10) / 10));
+  const maxZ = getMaxEffectiveZoom();
+  const z = Math.max(1.0, Math.min(maxZ, Math.round((Number(requestedZoom) || 1.0) * 10) / 10));
   state.zoomLevel = z;
+  if (typeof invalidatePendingArucoRequests === "function") {
+    invalidatePendingArucoRequests();
+  }
+  if (state.markerCache && typeof state.markerCache.clear === "function") {
+    state.markerCache.clear();
+  }
+  state.autoLockStartTime = 0;
   syncZoomUI(z);
 
   let hwZoom = 1.0;
@@ -3393,8 +3749,8 @@ async function applyCameraZoom(requestedZoom) {
       const caps = track && typeof track.getCapabilities === "function" ? track.getCapabilities() : null;
       if (caps && caps.zoom && typeof caps.zoom.max === "number" && caps.zoom.max > (caps.zoom.min || 1)) {
         const minZ = Math.max(1.0, Number(caps.zoom.min) || 1.0);
-        const maxZ = Number(caps.zoom.max);
-        const hwTarget = Math.min(maxZ, Math.max(minZ, z));
+        const capMaxZ = Number(caps.zoom.max);
+        const hwTarget = Math.min(capMaxZ, Math.max(minZ, z));
         await track.applyConstraints({ advanced: [{ zoom: hwTarget }] });
         const applied = typeof track.getSettings === "function" ? track.getSettings().zoom : hwTarget;
         hwZoom = applied && applied >= minZ ? applied : hwTarget;
@@ -3405,8 +3761,10 @@ async function applyCameraZoom(requestedZoom) {
   }
 
   state.hwZoom = hwZoom;
-  state.digitalZoom = Math.max(1.0, z / Math.max(1.0, hwZoom));
-  state.markerCache.clear();
+  state.digitalZoom = Math.min(4.0, Math.max(1.0, z / Math.max(1.0, hwZoom)));
+  if (state.markerCache && typeof state.markerCache.clear === "function") {
+    state.markerCache.clear();
+  }
   state.autoLockStartTime = 0;
   state.lockedTargetImageData = null;
   state.lockedTargetCacheValid = false;
@@ -4242,7 +4600,8 @@ function syncImuConfigUI() {
 }
 
 function triggerImuMicroTremorPause(reason = "imu_micro_tremor") {
-  if (!state.isTargetLocked || state.isAutoRecalibrating) return;
+  if (!state.isTargetLocked || state.isAutoRecalibrating || state.pendingPostMotionRecalibration) return;
+  if (typeof isPostCompletedRoundIdle === "function" && isPostCompletedRoundIdle()) return;
   state.laserDetectionPaused = true;
   state.imuMicroTremorPaused = true;
   state.imuMicroTremorLastAt = performance.now();
@@ -4274,7 +4633,7 @@ function triggerImuMicroTremorPause(reason = "imu_micro_tremor") {
   }
   state.imuMicroTremorTimerId = setTimeout(() => {
     state.imuMicroTremorTimerId = null;
-    if (!state.isTargetLocked || state.isAutoRecalibrating) {
+    if (!state.isTargetLocked || state.isAutoRecalibrating || state.pendingPostMotionRecalibration) {
       if (state.ispLockTimerId) {
     clearTimeout(state.ispLockTimerId);
     state.ispLockTimerId = null;
@@ -4389,7 +4748,7 @@ function handleDeviceMotion(event) {
     state.imuStableSince = 0;
   }
 
-  if (state.isTargetLocked && !state.isAutoRecalibrating) {
+  if (state.isTargetLocked && !state.isAutoRecalibrating && !state.pendingPostMotionRecalibration) {
     if (useConfirm) {
       const strongBump = linearAccelMag >= (accelLimit * 2.0) || rotRate >= (gyroLimit * 2.0);
       const aboveThresh = evalAccel > accelLimit || evalRot > gyroLimit;
@@ -4454,7 +4813,7 @@ function handleDeviceOrientation(event) {
     state.imuLatestOrientation.gamma = gamma;
   }
 
-  if (state.isTargetLocked && !state.isAutoRecalibrating && state.imuAnchor) {
+  if (state.isTargetLocked && !state.isAutoRecalibrating && !state.pendingPostMotionRecalibration && state.imuAnchor) {
     const dAlpha = normalizeAngleDeltaDeg(state.imuLatestOrientation.alpha, state.imuAnchor.alpha);
     const dBeta = Math.abs(state.imuLatestOrientation.beta - state.imuAnchor.beta);
     const dGamma = Math.abs(state.imuLatestOrientation.gamma - state.imuAnchor.gamma);
@@ -4508,7 +4867,7 @@ function getWatchdogRollbackWindowMs() {
 }
 
 function evaluateOpticalDrift(detectedCorners, options = null) {
-  if (!state.isTargetLocked || state.isAutoRecalibrating || !state.targetCorners) return;
+  if (!state.isTargetLocked || state.isAutoRecalibrating || state.pendingPostMotionRecalibration || !state.targetCorners) return;
   if (state.targetCorners.modelName === "CALIBRACAO MANUAL") return;
 
   const isAtlas = Boolean(options && options.isAtlas);
@@ -4541,6 +4900,14 @@ function evaluateOpticalDrift(detectedCorners, options = null) {
   const avgDrift = sumDist / 4;
   if (avgDrift > 6) {
     state.opticalWatchdogDriftStreak = (state.opticalWatchdogDriftStreak || 0) + 1;
+    if (typeof isPostCompletedRoundIdle === "function" && isPostCompletedRoundIdle()) {
+      if (state.opticalWatchdogDriftStreak >= 2) {
+        state.opticalWatchdogDriftStreak = 0;
+        state.arucoLossStreak = 0;
+        onCameraMotionOrDriftDetected("optical_drift");
+      }
+      return;
+    }
     state.arucoLossPaused = true;
     state.laserDetectionPaused = true;
     if (typeof rollbackRecentShots === "function") {
@@ -4759,7 +5126,7 @@ function captureOpticalWatchdogImageData(w, h) {
 }
 
 function runOpticalDriftWatchdog(now) {
-  if (state.appBackgroundPaused || !state.isTargetLocked || state.isAutoRecalibrating || state.manualCalibrationMode) return;
+  if (state.appBackgroundPaused || !state.isTargetLocked || state.isAutoRecalibrating || state.pendingPostMotionRecalibration || state.manualCalibrationMode) return;
   if (state.targetCorners?.modelName === "CALIBRACAO MANUAL") return;
 
   const forceCheck = Boolean(state.opticalWatchdogForceNext);
@@ -4880,8 +5247,128 @@ function clearAutoRecalibTimers() {
   state.imuMicroTremorPaused = false;
 }
 
+function isPostCompletedRoundIdle() {
+  const taState = typeof window !== "undefined" ? window.TargetAnalytics?.getState?.() : null;
+  if (!taState) return false;
+  if (taState.roundState === "running" || taState.roundState === "preparing") {
+    return false;
+  }
+  return Boolean(
+    taState.roundState === "stopped" ||
+    (Array.isArray(taState.roundsHistory) && taState.roundsHistory.length > 0) ||
+    (Array.isArray(taState.currentShots) && taState.currentShots.length > 0)
+  );
+}
+
+function markPendingPostMotionRecalibration(reason = "motion") {
+  clearAutoRecalibTimers();
+  state.pendingPostMotionRecalibration = true;
+  state.pendingRecalibReason = reason;
+  state.laserDetectionPaused = true;
+  state.isAutoRecalibrating = false;
+  state.imuMotionStreak = 0;
+  state.opticalWatchdogDriftStreak = 0;
+  state.arucoLossStreak = 0;
+  state.arucoLossPaused = false;
+
+  if (typeof updateStatusBadge === "function") {
+    updateStatusBadge(true, "RECALIBRA NO START");
+  }
+  if (typeof cameraArucoState !== "undefined" && cameraArucoState) {
+    cameraArucoState.textContent = "MOVIMENTO — RECALIBRA NO START";
+  }
+  if (typeof diagnosticsPanel !== "undefined" && diagnosticsPanel) {
+    diagnosticsPanel.textContent =
+      "Movimento detectado após a rodada. Visualize suas estatísticas normalmente; o alvo será recalibrado ao pressionar START.";
+  }
+}
+
+function activateImmediateArucoRecalibration(statusText = "RECALIBRANDO ARUCO...", options = null) {
+  const switchToCamera = Boolean(options && options.switchToCamera);
+  const autoStartOnLock = Boolean(options && options.autoStartOnLock);
+
+  clearAutoRecalibTimers();
+  if (typeof invalidatePendingArucoRequests === "function") {
+    invalidatePendingArucoRequests();
+  } else {
+    state.arucoMinValidRequestId = (state.arucoRequestSeq || 0) + 1;
+    state.opticalWatchdogPending = false;
+  }
+
+  state.pendingPostMotionRecalibration = false;
+  state.pendingRecalibReason = null;
+  state.autoStartAfterRecalib = autoStartOnLock;
+  state.laserDetectionPaused = true;
+  state.isAutoRecalibrating = true;
+  state.isTargetLocked = false;
+  if (typeof document !== "undefined") {
+    document.body?.classList?.remove?.("is-target-locked");
+  }
+  state.targetCorners = null;
+  state.homographyMatrix = null;
+  state.lockedTargetImageData = null;
+  state.lockedTargetCacheValid = false;
+  state.detectedMarkers = [];
+  if (state.markerCache && typeof state.markerCache.clear === "function") {
+    state.markerCache.clear();
+  }
+  state.autoLockStartTime = 0;
+  state.autoLockLastValidAt = 0;
+  state.lastArucoCheckTime = 0;
+  state.arucoCalibrationArmed = true;
+  if (typeof resetAutoZoomCycle === "function") {
+    resetAutoZoomCycle(true);
+  }
+  if (state.arucoPerf) {
+    state.arucoPerf.lockStartAt = typeof perfNowMs === "function" ? perfNowMs() : performance.now();
+  }
+  if (typeof syncZoomControlsDisabled === "function") syncZoomControlsDisabled(false);
+  if (typeof syncArucoCalibrationButtonUI === "function") syncArucoCalibrationButtonUI();
+  if (typeof updateStatusBadge === "function") updateStatusBadge(true, statusText);
+  if (typeof cameraArucoState !== "undefined" && cameraArucoState) {
+    cameraArucoState.textContent = statusText;
+  }
+  if (switchToCamera && typeof switchTab === "function") {
+    switchTab("tab-camera");
+  }
+  if (typeof diagnosticsPanel !== "undefined" && diagnosticsPanel && autoStartOnLock) {
+    diagnosticsPanel.textContent = "Recalibrando alvo antes de iniciar a próxima rodada...";
+  }
+
+  // Guarda de Timeout (10s) se o alvo foi removido do campo de visao
+  state.autoRecalibTimeoutId = setTimeout(() => {
+    state.autoRecalibTimeoutId = null;
+    if (!state.isAutoRecalibrating || state.isTargetLocked) return;
+    state.isAutoRecalibrating = false;
+    state.arucoCalibrationArmed = false;
+    state.autoStartAfterRecalib = false;
+    state.laserDetectionPaused = false;
+    if (typeof syncArucoCalibrationButtonUI === "function") syncArucoCalibrationButtonUI();
+    if (typeof switchTab === "function") switchTab("tab-camera");
+    if (typeof updateStatusBadge === "function") updateStatusBadge(false, "ALVO PERDIDO — CALIBRE NOVAMENTE");
+    if (typeof cameraArucoState !== "undefined" && cameraArucoState) {
+      cameraArucoState.textContent = "ALVO PERDIDO — CALIBRE NOVAMENTE";
+    }
+    if (typeof guideInstruction !== "undefined" && guideInstruction) {
+      guideInstruction.textContent = "ALVO PERDIDO — ENQUADRE E CALIBRE NOVAMENTE";
+      guideInstruction.style.color = "#ffb300";
+    }
+    if (typeof diagnosticsPanel !== "undefined" && diagnosticsPanel) {
+      diagnosticsPanel.textContent = "Timeout (10s): alvo não encontrado após movimento. Calibre novamente.";
+    }
+  }, 10000);
+}
+
 function onCameraMotionOrDriftDetected(reason = "motion") {
   if (!state.isTargetLocked || state.isAutoRecalibrating) return;
+
+  if (state.pendingPostMotionRecalibration) return;
+  if (typeof isPostCompletedRoundIdle === "function" && isPostCompletedRoundIdle()) {
+    if (typeof markPendingPostMotionRecalibration === "function") {
+      markPendingPostMotionRecalibration(reason);
+    }
+    return;
+  }
 
   clearAutoRecalibTimers();
   if (typeof invalidatePendingArucoRequests === "function") {
@@ -4933,7 +5420,16 @@ function onCameraMotionOrDriftDetected(reason = "motion") {
     clearInterval(state.stabilityMonitorId);
     state.stabilityMonitorId = null;
 
-    // Destrava homografia antiga e inicia recalibracao automatica ArUco
+    if (typeof activateImmediateArucoRecalibration === "function") {
+      activateImmediateArucoRecalibration("RECALIBRANDO ARUCO...", {
+        switchToCamera: false,
+        autoStartOnLock: false
+      });
+      if (cameraArucoState) cameraArucoState.textContent = "RECALIBRANDO 4 ARUCOS...";
+      return;
+    }
+
+    // Fallback isolado (caso funcao auxiliar nao esteja no contexto de teste)
     state.isTargetLocked = false;
     if (typeof document !== "undefined") {
       document.body?.classList?.remove?.("is-target-locked");
@@ -4948,6 +5444,9 @@ function onCameraMotionOrDriftDetected(reason = "motion") {
     state.autoLockLastValidAt = 0;
     state.lastArucoCheckTime = 0;
     state.arucoCalibrationArmed = true;
+    if (typeof resetAutoZoomCycle === "function") {
+      resetAutoZoomCycle(true);
+    }
     if (state.arucoPerf) {
       state.arucoPerf.lockStartAt = typeof perfNowMs === "function" ? perfNowMs() : performance.now();
     }
@@ -4956,7 +5455,6 @@ function onCameraMotionOrDriftDetected(reason = "motion") {
     updateStatusBadge(true, "RECALIBRANDO ARUCO...");
     if (cameraArucoState) cameraArucoState.textContent = "RECALIBRANDO 4 ARUCOS...";
 
-    // Guarda de Timeout (10s) se o alvo foi removido do campo de visao
     state.autoRecalibTimeoutId = setTimeout(() => {
       state.autoRecalibTimeoutId = null;
       if (!state.isAutoRecalibrating || state.isTargetLocked) return;
@@ -5260,6 +5758,9 @@ function shutdownCamera() {
   state.imuMotionStreak = 0;
   state.arucoLossPaused = false;
   state.arucoLossStreak = 0;
+  state.pendingPostMotionRecalibration = false;
+  state.pendingRecalibReason = null;
+  state.autoStartAfterRecalib = false;
   state.autoLockStartTime = 0;
   syncZoomControlsDisabled(false);
   stopCamera();
@@ -5289,13 +5790,23 @@ btnStartArucoCalibration?.addEventListener("click", async () => {
   }
   if (state.isTargetLocked) {
     state.arucoCalibrationArmed = true;
+    if (typeof resetAutoZoomCycle === "function") {
+      resetAutoZoomCycle(true);
+    }
     unlockTarget();
     scheduleManualCalibrateHint();
     if (cameraArucoState) cameraArucoState.textContent = "BUSCANDO 4 ARUCOS";
   } else if (state.arucoCalibrationArmed) {
     invalidatePendingArucoRequests();
     clearManualCalibrateHint();
+    clearAutoRecalibTimers();
     state.arucoCalibrationArmed = false;
+    state.isAutoRecalibrating = false;
+    state.autoStartAfterRecalib = false;
+    state.laserDetectionPaused = false;
+    if (typeof resetAutoZoomCycle === "function") {
+      resetAutoZoomCycle(false);
+    }
     state.autoLockStartTime = 0;
     state.autoLockLastValidAt = 0;
     if (state.arucoPerf) state.arucoPerf.lockStartAt = 0;
@@ -5312,6 +5823,9 @@ btnStartArucoCalibration?.addEventListener("click", async () => {
   } else {
     state.manualCalibrationMode = false;
     state.arucoCalibrationArmed = true;
+    if (typeof resetAutoZoomCycle === "function") {
+      resetAutoZoomCycle(true);
+    }
     state.autoLockStartTime = 0;
     state.autoLockLastValidAt = 0;
     state.lastArucoCheckTime = 0;
@@ -5577,14 +6091,26 @@ resolutionSelect?.addEventListener("change", (e) => {
   applyCameraResolution(e.target.value);
 });
 
+btnZoomAuto?.addEventListener("click", () => {
+  if (state.isTargetLocked) return;
+  const nextEnabled = !isAutoZoomActive();
+  setAutoZoomEnabled(nextEnabled, "user_toggle");
+  if (nextEnabled) {
+    resetAutoZoomCycle(true);
+  }
+});
+
 cameraZoomSlider?.addEventListener("input", (e) => {
+  setAutoZoomEnabled(false, "manual_slider");
   applyCameraZoom(parseFloat(e.target.value));
 });
 
 zoomPresetButtons.forEach((btn) => {
+  if (!btn.hasAttribute("data-zoom")) return;
   btn.addEventListener("click", () => {
     const z = parseFloat(btn.getAttribute("data-zoom"));
     if (!Number.isNaN(z)) {
+      setAutoZoomEnabled(false, "manual_preset");
       applyCameraZoom(z);
     }
   });
@@ -5694,7 +6220,10 @@ function initPdfExportModal() {
     documentId: pdfShooterDoc ? pdfShooterDoc.value : "",
     weaponInfo: pdfWeaponInfo ? pdfWeaponInfo.value : "",
     instructorName: pdfInstructorName ? pdfInstructorName.value : "",
-    notes: pdfNotes ? pdfNotes.value : ""
+    notes: pdfNotes ? pdfNotes.value : "",
+    calibrationModel: state.targetCorners?.modelName || "",
+    calibrationDictionary: state.targetCorners?.dictionary || "",
+    calibrationZoom: Number(state.zoomLevel) || 1.0
   });
 
   const runExport = async (action) => {
@@ -5752,6 +6281,14 @@ window.TargetAnalytics?.initUI({
   getSessionId: () => state.sessionId,
   getUserIdentity: () => getUserIdentity(),
   isTargetLocked: () => Boolean(state.isTargetLocked),
+  onBeforeStartRecalibrate: () => {
+    if (!state.pendingPostMotionRecalibration) return false;
+    activateImmediateArucoRecalibration("RECALIBRANDO ALVO PARA INICIAR...", {
+      switchToCamera: true,
+      autoStartOnLock: true
+    });
+    return true;
+  },
   onStartBlockedNoTarget: (msg) => {
     showTargetGuardNotice(msg || "Trave o alvo antes de iniciar");
     switchTab("tab-camera");

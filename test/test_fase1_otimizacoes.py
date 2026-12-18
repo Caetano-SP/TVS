@@ -342,13 +342,17 @@ class TestFase1Otimizacoes(unittest.TestCase):
         self.assertTrue(res["ok"])
 
     def test_6_boot_defer_e_lazyload_jspdf(self):
-        """Scripts de boot devem usar defer em ordem e jsPDF deve carregar sob demanda."""
+        """Scripts de boot devem usar defer em ordem e jsPDF deve estar inserido com defer antes de exam_pdf_report.js."""
         html = INDEX_HTML.read_text(encoding="utf-8")
         scripts = re.findall(r"<script\b[^>]*>", html)
-        self.assertTrue(len(scripts) >= 7)
+        self.assertTrue(len(scripts) >= 8)
         for tag in scripts:
             self.assertIn("defer", tag, f"Script sem defer: {tag}")
-            self.assertNotIn("jspdf.umd.min.js", tag, "jsPDF nao deve bloquear o boot")
+        jspdf_pos = html.find('<script defer src="lib/jspdf.umd.min.js">')
+        report_pos = html.find('<script defer src="exam_pdf_report.js">')
+        self.assertNotEqual(jspdf_pos, -1, "jsPDF deve ser carregado diretamente com defer")
+        self.assertNotEqual(report_pos, -1)
+        self.assertLess(jspdf_pos, report_pos, "jsPDF deve vir antes de exam_pdf_report.js")
         self.assertIn('data-jspdf-src="lib/jspdf.umd.min.js"', html)
 
         pdf_src = PDF_JS.read_text(encoding="utf-8")

@@ -239,6 +239,11 @@
         instructorName: sanitizeText(meta.instructorName || '', 80),
         notes: sanitizeText(meta.notes || '', 220)
       },
+      calibration: {
+        model: sanitizeText(meta.calibrationModel || '', 60),
+        dictionary: sanitizeText(meta.calibrationDictionary || '', 30),
+        zoom: Number(meta.calibrationZoom) > 0 ? Number(meta.calibrationZoom) : 0
+      },
       stages,
       shotRows,
       malfunctions: Array.isArray(examEval.malfunctions) ? examEval.malfunctions : [],
@@ -268,11 +273,18 @@
       }
     };
 
+    const cal = reportData.calibration || {};
+    const calParts = [];
+    if (cal.model) calParts.push(cal.model);
+    if (cal.dictionary) calParts.push(cal.dictionary);
+    if (cal.zoom > 0) calParts.push(`Zoom ${cal.zoom.toFixed(1)}x`);
+    const headerH = calParts.length > 0 ? 30 : 26;
+
     // 1. Cabeçalho Oficial
     doc.setFillColor(23, 24, 33); // #171821
-    doc.rect(0, 0, pageW, 26, 'F');
+    doc.rect(0, 0, pageW, headerH, 'F');
     doc.setFillColor(169, 223, 216); // #A9DFD8
-    doc.rect(0, 26, pageW, 1.5, 'F');
+    doc.rect(0, headerH, pageW, 1.5, 'F');
 
     doc.setTextColor(255, 255, 255);
     doc.setFont('helvetica', 'bold');
@@ -284,8 +296,13 @@
     doc.setTextColor(205, 210, 220);
     doc.text(`Modalidade: ${reportData.modeLabel}`, margin, 17.5);
     doc.text(`Emissão: ${reportData.generatedAt}   |   Sessão: ${reportData.sessionId}`, margin, 22.5);
+    if (calParts.length > 0) {
+      doc.setFontSize(8);
+      doc.setTextColor(169, 223, 216);
+      doc.text(`Calibração: ${calParts.join(' · ')}`, margin, 27.2);
+    }
 
-    y = 33;
+    y = headerH + 7;
 
     // 2. Bloco de Identificação (Opcional — Sem Prova Teórica)
     const m = reportData.meta || {};
@@ -637,11 +654,135 @@
     return { method: 'download', fileName: reportData.fileName, reportData };
   }
 
+  function resolveArucoDictionaries(customDicts = null) {
+    if (customDicts && typeof customDicts === 'object') return customDicts;
+    if (typeof window !== 'undefined' && window.ARUCO_DICTIONARIES) return window.ARUCO_DICTIONARIES;
+    if (typeof globalThis !== 'undefined' && globalThis.ARUCO_DICTIONARIES) return globalThis.ARUCO_DICTIONARIES;
+    if (typeof require === 'function') {
+      try {
+        require('./lib/aruco_dictionaries.js');
+        if (typeof globalThis !== 'undefined' && globalThis.ARUCO_DICTIONARIES) {
+          return globalThis.ARUCO_DICTIONARIES;
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  function drawArucoMarkerVector(doc, codeBigInt, gridSize, xMm, yMm, sizeMm) {
+    const totalCells = gridSize + 2;
+    const cellMm = sizeMm / totalCells;
+    doc.setFillColor(0, 0, 0);
+    doc.rect(xMm, yMm, sizeMm, sizeMm, 'F');
+
+    doc.setFillColor(255, 255, 255);
+    const totalBits = gridSize * gridSize;
+    for (let r = 0; r < gridSize; r++) {
+      for (let c = 0; c < gridSize; c++) {
+        const bitPos = totalBits - 1 - (r * gridSize + c);
+        const bit = Number((codeBigInt >> BigInt(bitPos)) & 1n);
+        if (bit === 1) {
+          doc.rect(
+            xMm + (c + 1) * cellMm,
+            yMm + (r + 1) * cellMm,
+            cellMm + 0.04,
+            cellMm + 0.04,
+            'F'
+          );
+        }
+      }
+    }
+  }
+
+  function generateArucoSheetPdf(options = {}) {
+    const JsPdfCtor = options.jsPDF || resolveJsPdfCtor();
+    if (!JsPdfCtor) {
+      throw new Error('Biblioteca jsPDF não disponível offline.');
+    }
+    const dicts = resolveArucoDictionaries(options.dictionaries);
+    const dictionary = String(options.dictionary || 'DICT_5X5_250').toUpperCase();
+    const dictObj = dicts && dicts[dictionary];
+    if (!dictObj || !Array.isArray(dictObj.markers)) {
+      throw new Error(`Dicionário ArUco não encontrado: ${dictionary}`);
+    }
+
+    const isoSizesMm = {
+      a4: [210, 297],
+      a3: [297, 420],
+      a2: [420, 594],
+      a1: [594, 841]
+    };
+    const fmt = String(options.format || 'a4').toLowerCase();
+    const baseDims = isoSizesMm[fmt] || isoSizesMm.a4;
+    const orientation = String(options.orientation || 'portrait').toLowerCase() === 'landscape'
+      ? 'landscape'
+      : 'portrait';
+    const widthMm = orientation === 'landscape' ? baseDims[1] : baseDims[0];
+    const heightMm = orientation === 'landscape' ? baseDims[0] : baseDims[1];
+
+    const defaultMarkerMm = Math.max(15, Math.min(80, Math.round(Math.min(widthMm, heightMm) * 0.14)));
+    const markerSizeMm = Math.max(10, Math.min(Math.min(widthMm, heightMm) * 0.35, Number(options.markerSizeMm) || defaultMarkerMm));
+    const marginMm = Math.max(8, Number(options.marginMm) || Math.round(markerSizeMm * 0.35));
+
+    const defaultIds = dictionary === 'DICT_5X5_250'
+      ? [5, 8, 7, 6]
+      : (dictionary === 'DICT_4X4_250' ? [1, 2, 3, 0] : [0, 1, 2, 3]);
+    const ids = Array.isArray(options.ids) && options.ids.length === 4 ? options.ids.map(n => Number(n) || 0) : defaultIds;
+
+    const doc = new JsPdfCtor({ orientation, unit: 'mm', format: [widthMm, heightMm] });
+    doc.setFillColor(255, 255, 255);
+    doc.rect(0, 0, widthMm, heightMm, 'F');
+
+    const coords = [
+      { x: marginMm, y: marginMm, id: ids[0] },
+      { x: widthMm - marginMm - markerSizeMm, y: marginMm, id: ids[1] },
+      { x: widthMm - marginMm - markerSizeMm, y: heightMm - marginMm - markerSizeMm, id: ids[2] },
+      { x: marginMm, y: heightMm - marginMm - markerSizeMm, id: ids[3] }
+    ];
+
+    for (const item of coords) {
+      const code = dictObj.markers[item.id];
+      if (code === undefined) {
+        throw new Error(`ID ArUco ${item.id} inválido para ${dictionary}`);
+      }
+      drawArucoMarkerVector(doc, BigInt(code), dictObj.gridSize, item.x, item.y, markerSizeMm);
+    }
+
+    doc.setTextColor(120, 125, 138);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.text(
+      `360Virtu · Alvo ${fmt.toUpperCase()} (${orientation}) · ${dictionary} · IDs [${ids.join(', ')}] · ${markerSizeMm.toFixed(0)}mm`,
+      widthMm / 2,
+      heightMm - Math.max(3, marginMm * 0.4),
+      { align: 'center' }
+    );
+
+    const fileName = sanitizeText(options.fileName || `alvo_${fmt}_${orientation}_${dictionary.toLowerCase()}.pdf`, 80);
+    const blob = doc.output('blob');
+    if (options.download) {
+      triggerBlobDownload(blob, fileName);
+    }
+    return {
+      doc,
+      blob,
+      fileName,
+      format: fmt,
+      orientation,
+      widthMm,
+      heightMm,
+      markerSizeMm,
+      dictionary,
+      ids
+    };
+  }
+
   return {
     ensureJsPdfLoaded,
     collectReportSnapshot,
     buildPdfDocument,
     exportReportPdf,
+    generateArucoSheetPdf,
     triggerBlobDownload,
     formatDateTimePtBr
   };

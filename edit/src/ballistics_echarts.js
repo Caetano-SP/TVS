@@ -2689,6 +2689,12 @@
       return;
     }
 
+    if (typeof analyticsState.callbacks.onBeforeStartRecalibrate === 'function') {
+      if (analyticsState.callbacks.onBeforeStartRecalibrate() === true) {
+        return false;
+      }
+    }
+
     if (!checkTargetLocked()) {
       if (typeof analyticsState.callbacks.onStartBlockedNoTarget === 'function') {
         analyticsState.callbacks.onStartBlockedNoTarget('Trave o alvo antes de iniciar');

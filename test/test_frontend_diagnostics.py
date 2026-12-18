@@ -3831,6 +3831,41 @@ class TestFrontendBackendContract(unittest.TestCase):
         self.assertNotIn('id="perf-profile-status"', html)
         self.assertNotIn("Perfil de Desempenho", html)
 
+    def test_plano26_aruco_universal_autozoom_pos_rodada_e_jspdf(self):
+        """[Plano 26] Valida contratos de ArUco universal (A1-A4), Auto-Zoom, recalibracao no START e jsPDF direto."""
+        html = read(INDEX_HTML)
+        css = strip_css_comments(read(STYLE_CSS))
+        app_js = read(APP_JS)
+        aruco_js = read(ARUCO_JS)
+        worker_js = read(SRC_DIR / "workers" / "aruco-worker.js")
+        ballistics_js = read(BALLISTICS_JS)
+        pdf_js = read(SRC_DIR / "exam_pdf_report.js")
+
+        # 1. ArUco Universal + Worker ROI
+        for sym in ("_closedDouglasPeucker", "_computeTargetMetrics", "needsZoomIn", "maxCoverage", "minMarginRatio"):
+            self.assertIn(sym, aruco_js)
+        for sym in ("extractRoiRgba", "estimateParallelogramMissingCorner", "refineMissingMarkersWithRoi"):
+            self.assertIn(sym, worker_js)
+
+        # 2. Auto-Zoom UI + Controlador
+        self.assertIn('id="btn-zoom-auto"', html)
+        self.assertIn(".zoom-auto-btn.active", css)
+        for sym in ("getMaxEffectiveZoom", "evaluateAutoZoom", "setAutoZoomEnabled", "resetAutoZoomCycle"):
+            self.assertIn(sym, app_js)
+
+        # 3. Recalibracao Pos-Rodada sob START
+        for sym in ("isPostCompletedRoundIdle", "markPendingPostMotionRecalibration", "activateImmediateArucoRecalibration", "onBeforeStartRecalibrate"):
+            self.assertIn(sym, app_js)
+        self.assertIn("onBeforeStartRecalibrate", ballistics_js)
+
+        # 4. jsPDF direto com defer antes de exam_pdf_report.js + gerador de folhas A1-A4
+        idx_jspdf = html.find('<script defer src="lib/jspdf.umd.min.js"></script>')
+        idx_report = html.find('<script defer src="exam_pdf_report.js"></script>')
+        self.assertNotEqual(idx_jspdf, -1)
+        self.assertNotEqual(idx_report, -1)
+        self.assertLess(idx_jspdf, idx_report)
+        self.assertIn("generateArucoSheetPdf", pdf_js)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

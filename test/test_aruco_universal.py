@@ -192,6 +192,193 @@ class TestArucoUniversal(unittest.TestCase):
                 self.assertEqual(corners["dictionary"], "DICT_5X5_250")
                 self.assertEqual(corners["modelName"], expected_model)
 
+    def _render_synthetic_sheet_scene(
+        self,
+        cv_const: int,
+        ids: list,
+        frame_w: int,
+        frame_h: int,
+        sheet_w: int,
+        sheet_h: int,
+        marker_px: int,
+        margin: int = 16,
+        tilt_px: int = 12,
+        shadow_br: bool = False,
+    ) -> np.ndarray:
+        aruco_dict = cv2.aruco.getPredefinedDictionary(cv_const)
+        render_scale = 4 if marker_px < 40 else 1
+        r_sw = sheet_w * render_scale
+        r_sh = sheet_h * render_scale
+        r_mpx = marker_px * render_scale
+        r_margin = margin * render_scale
+        sheet = np.full((r_sh, r_sw, 3), 248, dtype=np.uint8)
+        positions = [
+            (r_margin, r_margin),
+            (r_sw - r_margin - r_mpx, r_margin),
+            (r_sw - r_margin - r_mpx, r_sh - r_margin - r_mpx),
+            (r_margin, r_sh - r_margin - r_mpx),
+        ]
+        for idx, (mid, (px, py)) in enumerate(zip(ids, positions)):
+            m_img = cv2.aruco.generateImageMarker(aruco_dict, mid, r_mpx)
+            m_rot = np.rot90(m_img, -idx)
+            sheet[py:py + r_mpx, px:px + r_mpx] = cv2.cvtColor(m_rot, cv2.COLOR_GRAY2BGR)
+
+        if shadow_br:
+            # Escurece fortemente apenas o canto inferior direito (simulando sombra local onde deteccao global falha)
+            x_cut = r_sw // 2
+            y_cut = r_sh // 2
+            sheet[y_cut:, x_cut:] = np.clip(sheet[y_cut:, x_cut:].astype(np.float32) * 0.09 + 6, 0, 255).astype(np.uint8)
+
+        scene = np.full((frame_h, frame_w, 3), 65, dtype=np.uint8)
+        src = np.float32([[0, 0], [r_sw, 0], [r_sw, r_sh], [0, r_sh]])
+        ox = (frame_w - sheet_w) // 2
+        oy = (frame_h - sheet_h) // 2
+        dst = np.float32([
+            [ox + tilt_px, oy + tilt_px * 0.5],
+            [ox + sheet_w - tilt_px * 0.7, oy + tilt_px],
+            [ox + sheet_w + tilt_px * 0.5, oy + sheet_h - tilt_px * 0.6],
+            [ox - tilt_px * 0.6, oy + sheet_h - tilt_px * 0.4],
+        ])
+        M = cv2.getPerspectiveTransform(src, dst)
+        interp = cv2.INTER_AREA if render_scale > 1 else cv2.INTER_LINEAR
+        warped = cv2.warpPerspective(sheet, M, (frame_w, frame_h), flags=interp, borderValue=(65, 65, 65))
+        mask = cv2.warpPerspective(np.full((r_sh, r_sw), 255, dtype=np.uint8), M, (frame_w, frame_h)) > 0
+        scene[mask] = warped[mask]
+        return scene
+
+    def test_universal_a1_to_a4_extreme_sizes_portrait_and_landscape(self):
+        """Valida folhas A1-A4 (retrato e paisagem) com ArUcos pequenos (~14px), medios (~52px) e grandes (~180px)."""
+        cases = [
+            # (label, dict_name, cv_const, ids, frame_w, frame_h, sheet_w, sheet_h, marker_px, margin, tilt, expect_zoom_in)
+            ("A1_distant_small_4x4", "DICT_4X4_250", cv2.aruco.DICT_4X4_250, [30, 31, 32, 33], 1280, 720, 140, 198, 14, 6, 4, True),
+            ("A4_small_5x5_1080p", "DICT_5X5_250", cv2.aruco.DICT_5X5_250, [40, 41, 42, 43], 1920, 1080, 190, 268, 16, 8, 5, True),
+            ("A2_landscape_medium_6x6", "DICT_6X6_250", cv2.aruco.DICT_6X6_250, [15, 25, 35, 45], 1280, 720, 620, 438, 52, 16, 12, False),
+            ("A3_portrait_medium_7x7", "DICT_7X7_250", cv2.aruco.DICT_7X7_250, [11, 22, 33, 44], 1280, 720, 360, 509, 44, 14, 10, False),
+            ("A4_closeup_large_4x4", "DICT_4X4_250", cv2.aruco.DICT_4X4_250, [50, 51, 52, 53], 1280, 720, 470, 664, 180, 16, 8, False),
+            ("A1_closeup_landscape_5x5", "DICT_5X5_250", cv2.aruco.DICT_5X5_250, [60, 61, 62, 63], 1280, 720, 820, 580, 190, 20, 10, False),
+        ]
+
+        for label, dict_name, cv_const, ids, fw, fh, sw, sh, mpx, margin, tilt, expect_zoom_in in cases:
+            with self.subTest(case=label):
+                scene = self._render_synthetic_sheet_scene(cv_const, ids, fw, fh, sw, sh, mpx, margin=margin, tilt_px=tilt)
+                rgba = cv2.cvtColor(scene, cv2.COLOR_BGR2RGBA).tobytes()
+                js_res = run_js_detector(rgba, fw, fh, 640)
+                js_ids = sorted(m["id"] for m in js_res["markers"])
+                self.assertEqual(js_ids, sorted(ids), f"Falha em {label}: detectados {js_ids}")
+                corners = js_res["corners"]
+                self.assertIsNotNone(corners, f"Quarteto invalido em {label}")
+                self.assertEqual(corners["dictionary"], dict_name)
+                for key in ("bbox", "coverageW", "coverageH", "maxCoverage", "areaRatio", "minMarginRatio", "minMarkerSidePx", "avgMarkerSidePx", "needsZoomIn"):
+                    self.assertIn(key, corners)
+                self.assertEqual(corners["needsZoomIn"], expect_zoom_in, f"needsZoomIn divergente em {label}: areaRatio={corners['areaRatio']}")
+                self.assertGreater(corners["maxCoverage"], 0.0)
+                self.assertLessEqual(corners["maxCoverage"], 1.0)
+                self.assertGreater(corners["minMarginRatio"], 0.0)
+
+    def test_strong_tilt_quad_ordering(self):
+        """Valida ordenacao correta TL/TR/BR/BL mesmo com inclinacao > 35 graus."""
+        frame_w, frame_h = 1280, 720
+        aruco_dict = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_250)
+        sheet_w, sheet_h, mpx, margin = 300, 424, 56, 14
+        sheet = np.full((sheet_h, sheet_w, 3), 248, dtype=np.uint8)
+        ids = [70, 71, 72, 73]
+        positions = [
+            (margin, margin),
+            (sheet_w - margin - mpx, margin),
+            (sheet_w - margin - mpx, sheet_h - margin - mpx),
+            (margin, sheet_h - margin - mpx),
+        ]
+        for idx, (mid, (px, py)) in enumerate(zip(ids, positions)):
+            m_img = cv2.aruco.generateImageMarker(aruco_dict, mid, mpx)
+            sheet[py:py + mpx, px:px + mpx] = cv2.cvtColor(m_img, cv2.COLOR_GRAY2BGR)
+
+        M = cv2.getRotationMatrix2D((sheet_w / 2, sheet_h / 2), -38, 1.0)
+        M[0, 2] += (frame_w - sheet_w) / 2
+        M[1, 2] += (frame_h - sheet_h) / 2
+        scene = cv2.warpAffine(sheet, M, (frame_w, frame_h), borderValue=(65, 65, 65))
+        rgba = cv2.cvtColor(scene, cv2.COLOR_BGR2RGBA).tobytes()
+        js_res = run_js_detector(rgba, frame_w, frame_h, 640)
+        self.assertEqual(sorted(m["id"] for m in js_res["markers"]), ids)
+        self.assertIsNotNone(js_res["corners"])
+
+    def test_worker_roi_recovers_shadowed_fourth_corner(self):
+        """Valida que aruco-worker.js recupera 4o canto em sombra profunda (onde global falha) via ROI em resolucao nativa."""
+        frame_w, frame_h = 1280, 720
+        ids = [80, 81, 82, 83]
+        scene = self._render_synthetic_sheet_scene(
+            cv2.aruco.DICT_4X4_250, ids, frame_w, frame_h,
+            sheet_w=400, sheet_h=566, marker_px=40, margin=16, tilt_px=10, shadow_br=True
+        )
+        rgba = cv2.cvtColor(scene, cv2.COLOR_BGR2RGBA).tobytes()
+
+        # Confirma que deteccao global sem ROI encontra apenas 3 marcadores
+        without_roi = run_js_detector(rgba, frame_w, frame_h, 640)
+        self.assertEqual(len(without_roi["markers"]), 3)
+        self.assertIsNone(without_roi["corners"])
+
+        js_code = r"""
+        const fs = require('fs');
+        const vm = require('vm');
+        const buf = fs.readFileSync(0);
+        const responses = [];
+        const sandbox = {
+          ArrayBuffer, Uint8Array, Uint8ClampedArray, Uint32Array, Float64Array,
+          Map, Set, Array, Object, Math, Number, String, Boolean, BigInt, performance, console,
+          importScripts(...paths) {
+            for (const p of paths) {
+              const rel = p.replace(/^\.\.\//, './edit/src/').replace(/^\//, './edit/src/');
+              vm.runInContext(fs.readFileSync(rel, 'utf8'), sandbox);
+            }
+          },
+          postMessage(msg) { responses.push(msg); },
+        };
+        sandbox.self = sandbox;
+        sandbox.globalThis = sandbox;
+        vm.createContext(sandbox);
+        vm.runInContext(fs.readFileSync('./edit/src/workers/aruco-worker.js', 'utf8'), sandbox);
+
+        const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+        sandbox.onmessage({
+          data: {
+            type: 'detect',
+            payload: {
+              buffer: ab,
+              width: 1280,
+              height: 720,
+              targetSize: 640,
+              markerCache: [],
+              markerCacheTtlMs: 380,
+              now: 5000,
+              requestId: 1,
+              mode: 'calibration',
+              sentAt: 4990
+            }
+          }
+        });
+        console.log(JSON.stringify(responses[0].payload));
+        """
+        proc = subprocess.run(["node", "-e", js_code], cwd=BASE_DIR, input=rgba, capture_output=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8", errors="replace"))
+        payload = json.loads(proc.stdout.decode("utf-8"))
+        detected_ids = sorted(m["id"] for m in payload["markers"])
+        self.assertEqual(detected_ids, ids)
+        self.assertIsNotNone(payload["corners"])
+
+    def test_zero_false_positives_extreme_scales(self):
+        """Garante 0 falsos positivos mesmo com limiares relaxados (quadrados 8x8 ate 240x240 sem padrao ArUco)."""
+        img = np.full((720, 1280, 3), 240, dtype=np.uint8)
+        for sz in (8, 12, 18, 32, 64, 140, 240):
+            x = min(1240 - sz, sz * 4)
+            y = 40 if sz < 100 else 360
+            cv2.rectangle(img, (x, y), (x + sz, y + sz), (0, 0, 0), -1)
+            if sz >= 18:
+                pad = max(2, sz // 6)
+                cv2.rectangle(img, (x + pad, y + pad), (x + sz - pad, y + sz - pad), (245, 245, 245), -1)
+        rgba = cv2.cvtColor(img, cv2.COLOR_BGR2RGBA).tobytes()
+        js_res = run_js_detector(rgba, 1280, 720, 640)
+        self.assertEqual(len(js_res["markers"]), 0, f"Falso positivo detectado: {js_res['markers']}")
+        self.assertIsNone(js_res["corners"])
+
 
 if __name__ == "__main__":
     unittest.main()

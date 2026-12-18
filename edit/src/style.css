@@ -757,7 +757,7 @@ body {
 
 .zoom-presets {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 8px;
 }
 
@@ -778,6 +778,12 @@ body {
   background-color: var(--accent-cta);
   border-color: var(--accent-cta);
   color: var(--accent-cta-text);
+}
+
+.zoom-auto-btn.active {
+  background-color: var(--accent-cyan, #A9DFD8);
+  border-color: var(--accent-cyan, #A9DFD8);
+  color: #101419;
 }
 
 .zoom-preset-btn:disabled,

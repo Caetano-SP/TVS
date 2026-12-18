@@ -122,6 +122,7 @@
 
               <div class="camera-zoom-bar" id="camera-zoom-bar">
                 <div class="zoom-presets" role="group" aria-label="Zoom rápido da câmera">
+                  <button type="button" class="zoom-preset-btn zoom-auto-btn active" id="btn-zoom-auto" aria-pressed="true" title="Zoom automático durante calibração">Auto</button>
                   <button type="button" class="zoom-preset-btn active" data-zoom="1">1x</button>
                   <button type="button" class="zoom-preset-btn" data-zoom="1.5">1.5x</button>
                   <button type="button" class="zoom-preset-btn" data-zoom="2">2x</button>
@@ -858,10 +859,11 @@
     </nav>
   </div>
 
-  <!-- Dicionários ArUco + Apache ECharts + Motor de Rodadas & Alvo (100% Offline, jsPDF sob demanda) -->
+  <!-- Dicionários ArUco + Apache ECharts + jsPDF (100% Offline via defer) + Motor de Rodadas & Alvo -->
   <script defer src="lib/aruco_dictionaries.js"></script>
   <script defer src="lib/aruco_universal.js"></script>
   <script defer src="lib/echarts.min.js"></script>
+  <script defer src="lib/jspdf.umd.min.js"></script>
   <script defer src="ballistics_echarts.js"></script>
   <script defer src="exam_pdf_report.js"></script>
   <script defer src="laser_plotter.js"></script>
